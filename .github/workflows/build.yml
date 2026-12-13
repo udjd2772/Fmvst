@@ -1,23 +1,27 @@
 name: build
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  windows:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release
-      - run: cmake --build build --config Release --parallel
+      - run: cmake -B build
+      - run: cmake --build build --config Release --parallel --target Fmvst_VST3 Fmvst_Standalone render_test
       - run: ctest --test-dir build -C Release --output-on-failure
-      - name: Package macOS (keeps file permissions)
-        if: runner.os == 'macOS'
-        working-directory: build/Fmvst_artefacts/Release
+      - name: Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          zip -qry ../../Fmvst-macOS.zip .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Fmvst-${{ matrix.os }}
-          path: ${{ runner.os == 'macOS' && 'build/Fmvst-macOS.zip' || 'build/Fmvst_artefacts/Release/' }}
+          [ -f RELEASE.md ] || exit 0
+          tag=$(head -n 1 RELEASE.md | tr -d '\r# ')
+          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          (cd build/Fmvst_artefacts/Release && 7z a -tzip "$GITHUB_WORKSPACE/Fmvst-$tag-windows.zip" VST3 Standalone >/dev/null)
+          git archive --format=zip -o "Fmvst-$tag-source.zip" HEAD
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Fmvst $tag" --notes-file RELEASE.md \
+            "Fmvst-$tag-windows.zip" "Fmvst-$tag-source.zip"

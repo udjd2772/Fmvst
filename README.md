@@ -20,13 +20,12 @@ Yamaha와 관련 없는 프로젝트이며, CP-80은 Yamaha의 제품명입니�
 ([sfzinstruments/SalamanderGrandPiano](https://github.com/sfzinstruments/SalamanderGrandPiano)).
 오디오는 포함하지 않으며 측정값(`src/piano/PianoData.h`)만 사용합니다. 배포할 때 이 출처 표기를 유지하세요.
 
-## 받기 (설치 도구 불필요)
-GitHub의 **Actions** 탭 → 최신 build 실행 → Artifacts에서 Windows 또는 macOS 파일을 받습니다.
-- Windows: `Fmvst.vst3` 폴더를 `C:\Program Files\Common Files\VST3\`에 복사
-- macOS: `~/Library/Audio/Plug-Ins/VST3/`에 복사 (서명되지 않아 차단되면 `xattr -dr com.apple.quarantine Fmvst.vst3`)
+## 받기 (Windows)
+[Releases](https://github.com/udjd2772/Fmvst/releases)에서 `Fmvst-…-windows.zip`을 받아 `VST3\Fmvst.vst3`를 `C:\Program Files\Common Files\VST3\`에 복사합니다.
+각 릴리즈에는 같은 시점의 소스 zip이 함께 첨부됩니다.
 
 ## 직접 빌드
-    cmake -B build -DCMAKE_BUILD_TYPE=Release
+    cmake -B build
     cmake --build build --config Release
     ctest --test-dir build -C Release
 
