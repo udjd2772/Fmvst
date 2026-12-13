@@ -6,6 +6,11 @@
 - GM 128음색 + GM 드럼(노트 35~81), 16파트, 256보이스, 코러스·리버브, 피크 리미터
 - 음색 데이터(`src/bank`)와 DSP(`src/dsp`), 플러그인(`src/plugin`) 분리
 
+## 3번 CP-80
+Yamaha CP-80 녹음의 배음별 주파수·감쇠·위상을 맞춘 합성입니다(`tools/analyze_cp80.py`).
+측정 원본: **Greg Sullivan의 CP80 샘플, CC BY 3.0** ([sfzinstruments/GregSullivan.E-Pianos](https://github.com/sfzinstruments/GregSullivan.E-Pianos)). 오디오는 포함하지 않습니다.
+Yamaha와 관련 없는 프로젝트이며, CP-80은 Yamaha의 제품명입니다.
+
 ## 1번·2번 피아노
 1번 Concert Grand는 어둡고 묵직하며 공명·잔향이 긴 음색, 2번 Bright Grand는 밝은 음색입니다.
 실제 그랜드 피아노 녹음에서 배음·비조화성·2단계 감쇠·타건 소음을 측정해(`tools/analyze_piano.py`), 그 수치로 합성합니다.

@@ -2,6 +2,7 @@
 // hammer noise, soundboard body, dampers and sympathetic resonance. Block based.
 #pragma once
 #include "PianoData.h"
+#include "Cp80Data.h"
 #include "../dsp/Simd.h"
 #include <algorithm>
 #include <array>
@@ -24,9 +25,11 @@ public:
     void prepare(double rate) { sr = rate; active = false; }
     int oscillators() const { return used; }
 
-    void start(int ch, int n, int velocity, const PianoTone& tone, uint64_t stamp, bool concertVoicing) {
+    void start(int ch, int n, int velocity, const PianoTone& tone, uint64_t stamp, int voicingIndex) {   // 0 concert, 1 bright, 2 CP80
+        voicing = voicingIndex;
+        concert = voicing == 0;
+        if (voicing == 2) { startCp80(ch, n, velocity, tone, stamp); return; }
         using namespace pianodata;
-        concert = concertVoicing;
         channel = ch; note = n; age = stamp; active = held = true; sustained = dying = false;
         damping = false; t = 0; count = 0; level = 1; fade = 1; rng = (uint32_t)stamp * 2654435761u | 1u;
 
@@ -110,18 +113,7 @@ public:
             noisePower += levels[b] * levels[b];
         }
         const float limit = std::min(1.f, (concert ? .12f : .18f) * std::sqrt(tonalPower / (noisePower + 1e-12f)));
-        for (int b = 0; b < kNoiseBands; ++b) {
-            const double lo = kNoiseHz[b], hi = std::min<double>(kNoiseHz[b + 1], sr * .45);
-            const double fc = std::sqrt(lo * hi), q = fc / (hi - lo);
-            const double om = 6.283185307179586 * fc / sr, alpha = std::sin(om) / (2 * q), a0 = 1 + alpha;
-            Band& z = band[b];
-            z.b0 = float(alpha / a0); z.a1 = float(-2 * std::cos(om) / a0); z.a2 = float((1 - alpha) / a0);
-            z.x1 = z.x2 = z.y1 = z.y2 = 0;
-            const double tau = b < 3 ? .028 : b < 5 ? .011 : .004;
-            const double window = std::sqrt(tau / .06 * (1 - std::exp(-.06 / tau)));
-            z.env = float(levels[b] * limit / (std::max(.02, std::sqrt(2 * (hi - lo) / sr / 3.0)) * window));
-            z.decay = float(std::exp(-1.0 / (tau * sr)));
-        }
+        for (int b = 0; b < kNoiseBands; ++b) setBand(b, levels[b] * limit);
 
         // soundboard and rim: low modes that the hammer blow excites, giving the bass its wood
         static const float modeHz[kBody] = {57, 92, 128, 171, 226, 297, 385, 510};
@@ -134,6 +126,49 @@ public:
         }
         attack = 0;
         attackStep = float(1.0 / (((concert ? .0045 : .0035) - .0025 * velocity / 127.0) * sr));
+    }
+
+    // Electric grand: the recorded partials of the nearest key, with their measured phases.
+    void startCp80(int ch, int n, int velocity, const PianoTone& tone, uint64_t stamp) {
+        using namespace cpdata;
+        channel = ch; note = n; age = stamp; active = held = true; sustained = dying = false;
+        damping = false; t = 0; count = 0; level = 1; fade = 1; rng = (uint32_t)stamp * 2654435761u | 1u;
+
+        int key = 0;
+        for (int k = 1; k < kKeys; ++k) if (std::abs(kMidi[k] - n) < std::abs(kMidi[key] - n)) key = k;
+        int layer = 0;
+        for (int l = 1; l < kLayers; ++l)
+            if (std::fabs(velocity - kVelocity[l]) < std::fabs(velocity - kVelocity[layer])) layer = l;
+        const Note& src = kNotes[key][layer];
+
+        double ratio = std::pow(2.0, (n - kMidi[key]) / 12.0);
+        const double nominal = 440.0 * std::pow(2.0, (kMidi[key] - 69) / 12.0);
+        const double cents = 1200 * std::log2(src.partial[0].hz / nominal);
+        if (std::fabs(cents) < 40) ratio *= std::pow(2.0, -.7 * cents / 1200);   // keep a little of its stretch
+
+        const float gain = 2.9f * std::pow(velocity / 127.f, 1.5f);          // level matched to the grand
+        const float tilt = 6.f * (velocity - kVelocity[layer]) / 127.f;          // brighter when hit harder
+        auto voice = [&](float hz) {   // neutral at the default knob positions
+            const float octaves = std::log2(std::max(hz, 30.f) / 1000);
+            const float db = tilt * std::max(0.f, octaves) * .5f + (tone.brightness - .5f) * 4 * octaves
+                           - (tone.warmth - .65f) * 4 * std::clamp(octaves, -3.f, 3.f);
+            return std::pow(10.f, std::clamp(db, -18.f, 12.f) / 20);
+        };
+        for (const Partial& p : src.partial) {
+            const double f = p.hz * ratio;
+            if (p.hz <= 0 || f > std::min(16000.0, sr * .45)) break;
+            const float g = gain * voice((float)f);
+            for (const Comp& c : p.comp)
+                if (c.amp * g > 2e-5f) add((float)(f + c.offset), c.amp * g, std::min(c.tau, 40.f / (1 + (float)f / 1200)), 0.f, c.phase);
+        }
+        for (int i = count; i < kOsc; ++i) re[i] = im[i] = cr[i] = ci[i] = gl[i] = gr[i] = 0;
+        used = (count + 3) & ~3;
+
+        for (int b = 0; b < pianodata::kNoiseBands; ++b)
+            setBand(b, src.noise[b] * gain * .8f * voice(std::sqrt(pianodata::kNoiseHz[b] * pianodata::kNoiseHz[b + 1])));
+        bre = {}; bim = {}; bcr = {}; bci = {};          // no soundboard
+        attack = 0;
+        attackStep = float(1.0 / (.001 * sr));
     }
 
     void release() { held = false; }
@@ -204,7 +239,22 @@ private:
     bool damping = false;
 public:
     bool concert = true;
+    int voicing = 0;
 private:
+
+    // level: RMS of the band during the first 30 ms
+    void setBand(int b, float rms) {
+        const double lo = pianodata::kNoiseHz[b], hi = std::min<double>(pianodata::kNoiseHz[b + 1], sr * .45);
+        const double fc = std::sqrt(lo * hi), q = fc / (hi - lo);
+        const double om = 6.283185307179586 * fc / sr, alpha = std::sin(om) / (2 * q), a0 = 1 + alpha;
+        Band& z = band[b];
+        z.b0 = float(alpha / a0); z.a1 = float(-2 * std::cos(om) / a0); z.a2 = float((1 - alpha) / a0);
+        z.x1 = z.x2 = z.y1 = z.y2 = 0;
+        const double tau = b < 3 ? .028 : b < 5 ? .011 : .004;
+        const double window = std::sqrt(tau / .06 * (1 - std::exp(-.06 / tau)));
+        z.env = float(rms / (std::max(.02, std::sqrt(2 * (hi - lo) / sr / 3.0)) * window));
+        z.decay = float(std::exp(-1.0 / (tau * sr)));
+    }
 
     float random() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (float)(rng / 2147483648.0 - 1.0); }
 

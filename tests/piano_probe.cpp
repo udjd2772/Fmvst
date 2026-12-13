@@ -23,8 +23,19 @@ int main(int argc, char** argv) {
             for (int i = 0; i < SR * 8; ++i) { std::fwrite(&l[i], 4, 1, f); std::fwrite(&r[i], 4, 1, f); }
             std::fclose(f);
         }
+    // dry single CP80 notes for tools/compare_cp80.py
+    for (int note : {27, 42, 50, 60, 68, 76, 85, 91})
+        for (int vel : {66, 116}) {
+            s->prepare(SR); s->reset(); s->tone = {.5f, .65f, 0, 0};
+            s->controller(0, 91, 0); s->programChange(0, 2); s->noteOn(0, note, vel);
+            s->render(l.data(), r.data(), SR * 6);
+            FILE* f = std::fopen((dir + "/cp" + std::to_string(note) + "v" + std::to_string(vel) + ".f32").c_str(), "wb");
+            for (int i = 0; i < SR * 6; ++i) { const float m = .5f * (l[i] + r[i]); std::fwrite(&m, 4, 1, f); }
+            std::fclose(f);
+        }
+
     // demo phrase, concert (0) and bright (1)
-    for (int program = 0; program < 2; ++program) {
+    for (int program = 0; program < 3; ++program) {
         s->prepare(SR); s->reset(); s->tone = {}; s->programChange(0, program);
         std::vector<float> out;
         auto wait = [&](double sec) {
@@ -50,7 +61,7 @@ int main(int argc, char** argv) {
         wait(2.5);
         for (int n : {36, 48, 60, 64, 67, 72, 76}) s->noteOff(0, n);
         wait(4.5);
-        FILE* f = std::fopen((dir + (program ? "/bright.f32" : "/demo.f32")).c_str(), "wb");
+        FILE* f = std::fopen((dir + (program == 2 ? "/cp.f32" : program ? "/bright.f32" : "/demo.f32")).c_str(), "wb");
         std::fwrite(out.data(), 4, out.size(), f);
         std::fclose(f);
         float peak = 0;

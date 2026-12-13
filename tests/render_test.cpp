@@ -56,7 +56,7 @@ int main(int argc, char** argv) {
         if (peak < .01f) { ++failures; std::printf("silent drum %d (%f)\n", n, peak); }
     }
     // every piano key must sing: still audible 300 ms after the strike
-    for (int program = 0; program < 2; ++program) for (int n = 0; n < 128; ++n) {
+    for (int program = 0; program < 3; ++program) for (int n = 0; n < 128; ++n) {
         fresh(*synth, SR); synth->programChange(0, program); synth->controller(0, 91, 0); synth->tone.resonance = synth->tone.space = 0;
         synth->noteOn(0, n, 100); render(*synth, .3);
         const float later = render(*synth, .05);

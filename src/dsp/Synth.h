@@ -42,10 +42,10 @@ public:
                 for (auto& d : drums) if (d.active && d.note == 46) d.stop();
             makeRoom();
             slot(drums).start(note, velocity, stamp);
-        } else if (parts[ch].program <= 1) {
+        } else if (parts[ch].program <= 2) {
             for (auto& v : piano) if (v.active && v.channel == ch && v.note == note) v.retrigger();
             makeRoom();
-            slot(piano).start(ch, note, velocity, tone, stamp, parts[ch].program == 0);
+            slot(piano).start(ch, note, velocity, tone, stamp, parts[ch].program);
         } else {
             for (auto& v : voices) if (v.active && v.channel == ch && v.note == note) { v.held = v.sustained = false; }
             makeRoom();
@@ -157,13 +157,14 @@ private:
         }
 
         if (tick++ % 4 == 0) updateDampers();
-        // two piano buses: 0 concert, 1 bright, each with its own strings and room send
-        float pl[2][kChunk] = {}, pr[2][kChunk] = {}, send[2] = {0, 0}, hs[kChunk] = {};
+        // piano buses: 0 concert, 1 bright (own strings and room send), 2 CP80 (dry stage piano)
+        float pl[3][kChunk] = {}, pr[3][kChunk] = {}, send[3] = {0, 0, 0}, hs[kChunk] = {}, chorusSend = 0;
         for (auto& v : piano) if (v.active) {
             float a[kChunk] = {}, b[kChunk] = {};
             v.render(a, b, n);
             const auto& p = parts[v.channel];
-            const int bus = v.concert ? 0 : 1;
+            const int bus = v.voicing;
+            if (bus == 2) chorusSend = std::max(chorusSend, p.chorus);
             const float g = p.volume * p.volume * p.expression * p.expression * .55f;
             const float gl = g * std::min(1.f, 2 - 2 * p.pan), gr = g * std::min(1.f, 2 * p.pan);
             for (int k = 0; k < n; ++k) { pl[bus][k] += a[k] * gl; pr[bus][k] += b[k] * gr; }
@@ -172,9 +173,11 @@ private:
         sympathetic[0].process(tone.resonance * 3.6f, pl[0], pr[0], n);
         sympathetic[1].process(tone.resonance * 1.6f, pl[1], pr[1], n);
         for (int k = 0; k < n; ++k) {
-            l[k] += pl[0][k] + pl[1][k]; r[k] += pr[0][k] + pr[1][k];
+            l[k] += pl[0][k] + pl[1][k] + pl[2][k]; r[k] += pr[0][k] + pr[1][k] + pr[2][k];
+            const float cp = (pl[2][k] + pr[2][k]) * .5f;
+            cs[k] += cp * chorusSend;
             hs[k] = (pl[0][k] + pr[0][k]) * .5f * (.2f + .75f * tone.space + send[0]);
-            rs[k] += (pl[1][k] + pr[1][k]) * .5f * (.05f + .5f * tone.space + send[1]);
+            rs[k] += (pl[1][k] + pr[1][k]) * .5f * (.05f + .5f * tone.space + send[1]) + cp * (.22f * tone.space + send[2]);
             hall.process(hs[k], l[k], r[k]);
             chorus.process(cs[k], l[k], r[k]);
             reverb.process(rs[k], l[k], r[k]);
@@ -218,7 +221,7 @@ private:
             std::array<bool, 128> up {};
             bool pedal = false;
             for (int ch = 0; ch < 16; ++ch) pedal |= ch != 9 && parts[ch].program == bus && parts[ch].pedal;
-            for (const auto& v : piano) if (v.active && v.concert == (bus == 0) && (v.held || v.sustained)) up[(size_t)v.note] = true;
+            for (const auto& v : piano) if (v.active && v.voicing == bus && (v.held || v.sustained)) up[(size_t)v.note] = true;
             sympathetic[bus].update([&](int n) { return pedal || up[(size_t)n]; });
         }
     }

@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Fit a damped-sinusoid model to Yamaha CP80 recordings and emit src/piano/Cp80Data.h.
+
+Input: Greg Sullivan's CP80 samples (CC BY 3.0). Every partial becomes up to three decaying
+sinusoids (matrix pencil method), with frequency, level, decay time and phase.
+Usage: python3 -I tools/analyze_cp80.py <CP80 dir> src/piano/Cp80Data.h
+"""
+import os, re, subprocess, sys
+from concurrent.futures import ProcessPoolExecutor
+import numpy as np
+from scipy import signal
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from analyze_piano import partial_freqs, NOISE_EDGES
+
+SR, NPART, COMPS, HOP = 48000, 64, 3, 480
+LAYERS = {'PP': 30, 'MP': 66, 'F': 93, 'FF': 116}
+
+def load(path):
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-t', '12', '-f', 'f32le',
+                          '-ac', '1', '-ar', str(SR), '-'], capture_output=True, check=True).stdout
+    x = np.frombuffer(raw, np.float32).astype(float)
+    onset = max(0, int(np.argmax(np.abs(x) > 0.04 * np.abs(x[:SR]).max())) - 48)
+    return x[onset:]
+
+def pencil(y, order):
+    L = len(y) // 3
+    H = np.lib.stride_tricks.sliding_window_view(y, L + 1)
+    _, _, Vh = np.linalg.svd(H, full_matrices=False)
+    V = Vh[:order].T
+    return np.linalg.eigvals(np.linalg.pinv(V[:-1]) @ V[1:])
+
+def fit_partial(x, f, bw):
+    """Return up to COMPS tuples (offset Hz, amplitude, tau s, phase) for the partial at f."""
+    t = np.arange(len(x)) / SR
+    W = int(np.clip(SR * 2.0 / bw, 512, 12000)) | 1
+    w = np.hanning(W); w /= w.sum()
+    z = signal.fftconvolve(x * np.exp(-2j*np.pi*f*t), w, mode='same')
+    idx = np.arange(W//2, len(x) - W//2, HOP)[:700]
+    if len(idx) < 30: return []
+    y, tk = 2 * z[idx], idx / SR
+    # stop once the partial has sunk into the noise
+    mag = signal.medfilt(np.abs(y), 9)
+    alive = np.nonzero(mag > mag.max() * .012)[0]
+    end = max(30, int(alive[-1]) + 1) if len(alive) else len(y)
+    y, tk, idx = y[:end], tk[:end], idx[:end]
+    dt = HOP / SR
+    tau_w = (np.arange(W) - W//2) / SR
+    for order in (COMPS, 2, 1):
+        if len(y) < 4 * order + 4: continue
+        poles = pencil(y, order)
+        s = np.log(poles + 1e-30) / dt
+        decay = np.clip(-s.real, 1/30, 1/.04)
+        omega = np.clip(s.imag, -2*np.pi*bw, 2*np.pi*bw)
+        s = -decay + 1j*omega
+        M = np.exp(np.outer(tk, s))
+        c = np.linalg.lstsq(M, y, rcond=None)[0]
+        response = np.array([np.sum(w * np.exp(-sk * tau_w)) for sk in s])   # undo the analysis window
+        c = c / response
+        if np.all(np.abs(c) < 2.5 * np.abs(y).max() + 1e-9) or order == 1:
+            return [(omega[i]/(2*np.pi), float(np.abs(c[i])), 1/decay[i],
+                     float(np.angle(c[i]) + np.pi/2)) for i in range(order)]
+    return []
+
+def analyze(path, midi):
+    x = load(path)
+    f_nom = 440 * 2 ** ((midi - 69) / 12)
+    f0, B, found = partial_freqs(x, f_nom)
+    hz = np.zeros(NPART); comps = np.zeros((NPART, COMPS, 4))
+    model = np.zeros(min(len(x), int(.12*SR)))
+    tm = np.arange(len(model)) / SR
+    for n in range(1, NPART + 1):
+        f = found.get(n, n * f0 * np.sqrt(1 + B*n*n))
+        if f > 15000: break
+        got = fit_partial(x, f, min(.45 * f0, 25))
+        hz[n-1] = f
+        for i, (df, a, tau, ph) in enumerate(got):
+            comps[n-1, i] = (df, a, tau, ph % (2*np.pi))
+            model += a * np.exp(-tm / tau) * np.sin(2*np.pi*(f + df)*tm + ph)
+    # hammer noise: what the partials do not explain in the first 120 ms
+    res = x[:len(model)] - model
+    S = np.fft.rfft(res * signal.windows.tukey(len(res), .1), 1 << 16); fr = np.fft.rfftfreq(1 << 16, 1/SR)
+    for n in range(NPART):
+        if hz[n] > 0: S[np.abs(fr - hz[n]) < min(max(18, .006*hz[n]), .35*f0)] *= .25
+    res = np.fft.irfft(S)[:len(model)]
+    noise = []
+    for lo, hi in zip(NOISE_EDGES[:-1], NOISE_EDGES[1:]):
+        sos = signal.butter(2, [lo, hi], 'bandpass', fs=SR, output='sos')
+        noise.append(float(np.sqrt(np.mean(signal.sosfilt(sos, res)[:int(.03*SR)]**2))))
+    rms = float(np.sqrt(np.mean(x[:SR//2]**2)))
+    return hz, comps, noise, rms
+
+def main(folder, out):
+    gains, files = {}, {}
+    for line in open(os.path.join(folder, 'CP80.sfz')):
+        m = re.search(r'volume=(-?[\d.]+)\s+sample=(\d{3}-[A-G]#?\d-(PP|MP|F|FF))\.', line)
+        if m: gains[m[2]] = 10 ** (float(m[1]) / 20)
+    for name in os.listdir(os.path.join(folder, 'Samples')):
+        m = re.match(r'(\d{3})-[A-G]#?\d-(PP|MP|F|FF)\.flac$', name)
+        if m and name[:-5] in gains:
+            files.setdefault(int(m[1]), {})[m[2]] = name
+    with ProcessPoolExecutor() as pool:
+        jobs = {(k, l): pool.submit(analyze, os.path.join(folder, 'Samples', n), k)
+                for k, layers in files.items() for l, n in layers.items()}
+    keys = sorted(files)
+    done = {kl: j.result() for kl, j in jobs.items()}
+    order = list(LAYERS)
+    with open(out, 'w') as f:
+        f.write('// GENERATED by tools/analyze_cp80.py -- do not edit.\n')
+        f.write('// Parameters fitted to Yamaha CP80 recordings by Greg Sullivan (CC BY 3.0).\n')
+        f.write('#pragma once\n\nnamespace fmvst::cpdata {\n')
+        f.write(f'constexpr int kKeys = {len(keys)}, kLayers = 4, kPartials = {NPART}, kComps = {COMPS}, kNoiseBands = {len(NOISE_EDGES)-1};\n')
+        f.write('constexpr int kMidi[kKeys] = {' + ', '.join(map(str, keys)) + '};\n')
+        f.write('constexpr float kVelocity[kLayers] = {' + ', '.join(map(str, LAYERS.values())) + '};\n')
+        f.write('struct Comp { float offset, amp, tau, phase; };\nstruct Partial { float hz; Comp comp[kComps]; };\n')
+        f.write('struct Note { float level; float noise[kNoiseBands]; Partial partial[kPartials]; };\n')
+        f.write('inline constexpr Note kNotes[kKeys][kLayers] = {\n')
+        for k in keys:
+            f.write(' {\n')
+            for i, layer in enumerate(order):
+                # a key without this dynamic borrows the nearest recorded one
+                src = min(files[k], key=lambda l: (abs(order.index(l) - i), order.index(l)))
+                hz, comps, noise, rms = done[k, src]
+                g = gains[files[k][src][:-5]]
+                level = g * rms                       # loudness as the sample map plays it
+                f.write(f'  {{{level:.4f}f,{{' + ','.join(f'{v*g:.3e}f' for v in noise) + '},{')
+                for n in range(NPART):
+                    f.write('{%.2ff,{' % hz[n] + ','.join('{%.3ff,%.3ef,%.3ff,%.3ff}' % (c[0], c[1]*g, c[2], c[3]) for c in comps[n]) + '}},')
+                f.write('}},\n')
+            f.write(' },\n')
+            print(f'midi {k:3d} layers {sorted(files[k])}', flush=True)
+        f.write('};\n} // namespace fmvst::cpdata\n')
+
+if __name__ == '__main__':
+    main(sys.argv[1], sys.argv[2])
