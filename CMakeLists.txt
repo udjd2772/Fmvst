@@ -6,9 +6,17 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(FMVST_BUILD_PLUGIN "Build the JUCE plugin" ON)
 
+if(NOT MSVC)
+  set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -ffast-math -fno-finite-math-only")   # vectorises the partial loops; tests need isfinite
+else()
+  add_compile_options(/fp:fast)
+endif()
+
 enable_testing()
 add_executable(render_test tests/render_test.cpp src/bank/GmBank.cpp)
 add_test(NAME render_test COMMAND render_test)
+add_executable(piano_probe tests/piano_probe.cpp src/bank/GmBank.cpp)
+
 
 if(FMVST_BUILD_PLUGIN)
   include(FetchContent)

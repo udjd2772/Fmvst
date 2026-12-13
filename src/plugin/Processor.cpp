@@ -2,7 +2,13 @@
 #include "Editor.h"
 
 FmvstProcessor::FmvstProcessor()
-    : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)) {}
+    : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)) {
+    const char* ids[4] = {"brightness", "warmth", "resonance", "space"};
+    const char* names[4] = {"Piano Brightness", "Piano Warmth", "Piano Resonance", "Piano Space"};
+    const float defaults[4] = {.5f, .6f, .5f, .5f};
+    for (int i = 0; i < 4; ++i)
+        addParameter(piano[(size_t)i] = new juce::AudioParameterFloat(juce::ParameterID{ids[i], 1}, names[i], 0.f, 1.f, defaults[i]));
+}
 
 void FmvstProcessor::prepareToPlay(double rate, int) { synth.prepare(rate); keys.reset(); pending = true; }
 
@@ -14,6 +20,7 @@ void FmvstProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
     juce::ScopedNoDenormals noDenormals;
     const int total = buffer.getNumSamples();
     if (pending.exchange(false)) synth.programChange(0, current);
+    synth.tone = {*piano[0], *piano[1], *piano[2], *piano[3]};
     keys.processNextMidiBuffer(midi, 0, total, true);   // merge the on-screen keyboard
     auto* l = buffer.getWritePointer(0);
     auto* r = buffer.getWritePointer(1);
@@ -50,11 +57,16 @@ const juce::String FmvstProcessor::getProgramName(int index) {
 }
 
 void FmvstProcessor::getStateInformation(juce::MemoryBlock& data) {
-    juce::MemoryOutputStream(data, false).writeInt(current);
+    juce::MemoryOutputStream out(data, false);
+    out.writeInt(current);
+    for (auto* p : piano) out.writeFloat(*p);
 }
 
 void FmvstProcessor::setStateInformation(const void* data, int size) {
-    if (size >= 4) setCurrentProgram(juce::MemoryInputStream(data, (size_t)size, false).readInt());
+    if (size < 4) return;
+    juce::MemoryInputStream in(data, (size_t)size, false);
+    setCurrentProgram(in.readInt());
+    for (auto* p : piano) if (in.getNumBytesRemaining() >= 4) *p = in.readFloat();
 }
 
 juce::AudioProcessorEditor* FmvstProcessor::createEditor() { return new FmvstEditor(*this); }

@@ -27,6 +27,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
 
     juce::MidiKeyboardState keys;
+    std::array<juce::AudioParameterFloat*, 4> piano {};   // brightness, warmth, resonance, space
 private:
     void handle(const juce::MidiMessage&);
     fmvst::Synth synth;

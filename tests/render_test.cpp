@@ -53,6 +53,21 @@ int main(int argc, char** argv) {
         const float peak = render(*synth, .3, rec);
         if (peak < .01f) { ++failures; std::printf("silent drum %d (%f)\n", n, peak); }
     }
+    // piano: dampers, sustain pedal, sympathetic ring
+    {
+        auto level = [&](bool pedal) {
+            synth->prepare(SR); synth->controller(0, 91, 0); synth->tone.space = 0;
+            if (pedal) synth->controller(0, 64, 127);
+            synth->noteOn(0, 60, 100); render(*synth, .5); synth->noteOff(0, 60); render(*synth, 1.0);
+            return render(*synth, .2);
+        };
+        const float damped = level(false), pedalled = level(true);
+        synth->controller(0, 64, 0); render(*synth, 6);
+        const float after = render(*synth, .2);
+        std::printf("piano after release %.5f, with pedal %.5f, pedal lifted %.5f\n", damped, pedalled, after);
+        if (!(pedalled > damped * 5) || after > .002f) { ++failures; std::puts("piano pedal behaviour"); }
+        synth->tone = {};
+    }
     // extremes: every program at the lowest and highest notes, two sample rates
     for (double rate : {44100.0, 96000.0})
         for (int p = 0; p < 128; ++p) {

@@ -7,7 +7,17 @@ FmvstEditor::FmvstEditor(FmvstProcessor& p)
     sounds.onChange = [this] { processor.setCurrentProgram(sounds.getSelectedId() - 1); };
     addAndMakeVisible(sounds);
     addAndMakeVisible(keyboard);
-    setSize(720, 170);
+    const char* names[4] = {"Brightness", "Warmth", "Resonance", "Space"};
+    for (size_t i = 0; i < 4; ++i) {
+        knobs[i].setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        knobs[i].setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
+        links[i] = std::make_unique<juce::SliderParameterAttachment>(*p.piano[i], knobs[i]);
+        labels[i].setText(names[i], juce::dontSendNotification);
+        labels[i].setJustificationType(juce::Justification::centred);
+        addAndMakeVisible(knobs[i]);
+        addAndMakeVisible(labels[i]);
+    }
+    setSize(720, 260);
     timerCallback();
     startTimerHz(10);
 }
@@ -17,7 +27,14 @@ void FmvstEditor::paint(juce::Graphics& g) { g.fillAll(juce::Colour(0xff1c1f26))
 void FmvstEditor::resized() {
     auto area = getLocalBounds().reduced(10);
     sounds.setBounds(area.removeFromTop(30).removeFromLeft(280));
-    area.removeFromTop(10);
+    area.removeFromTop(6);
+    auto row = area.removeFromTop(90);
+    for (size_t i = 0; i < 4; ++i) {   // piano controls, applied from the next note
+        auto cell = row.removeFromLeft(110);
+        labels[i].setBounds(cell.removeFromBottom(20));
+        knobs[i].setBounds(cell);
+    }
+    area.removeFromTop(6);
     keyboard.setBounds(area);
 }
 

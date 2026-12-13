@@ -1,10 +1,18 @@
 # Fmvst
 
-샘플 없이 합성만으로 GM 음색을 내는 멀티팀버 VST3 신시사이저 (개발 중, 0.1).
+샘플을 재생하지 않고 합성으로 GM 음색을 내는 멀티팀버 VST3 신시사이저 (개발 중, 0.1).
 
 - 엔진: FM · 가산 · 가상 아날로그 · 현 물리모델 · 모달 · 노이즈 (음색당 최대 4레이어)
 - GM 128음색 + GM 드럼(노트 35~81), 16파트, 64보이스, 코러스·리버브
 - 음색 데이터(`src/bank`)와 DSP(`src/dsp`), 플러그인(`src/plugin`) 분리
+
+## 1번 피아노
+실제 그랜드 피아노 녹음에서 배음·비조화성·2단계 감쇠·타건 소음을 측정해(`tools/analyze_piano.py`), 그 수치로 합성합니다.
+댐퍼, 서스테인 페달, 현 공명, 룸 잔향을 포함합니다. 화면의 Brightness / Warmth / Resonance / Space로 조절합니다.
+
+측정 원본: **Salamander Grand Piano v3, Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)**
+([sfzinstruments/SalamanderGrandPiano](https://github.com/sfzinstruments/SalamanderGrandPiano)).
+오디오는 포함하지 않으며 측정값(`src/piano/PianoData.h`)만 사용합니다. 배포할 때 이 출처 표기를 유지하세요.
 
 ## 받기 (설치 도구 불필요)
 GitHub의 **Actions** 탭 → 최신 build 실행 → Artifacts에서 Windows 또는 macOS 파일을 받습니다.
