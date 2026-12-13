@@ -12,7 +12,12 @@ jobs:
       - run: cmake -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel
       - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Package macOS (keeps file permissions)
+        if: runner.os == 'macOS'
+        working-directory: build/Fmvst_artefacts/Release
+        run: |
+          zip -qry ../../Fmvst-macOS.zip .
       - uses: actions/upload-artifact@v4
         with:
           name: Fmvst-${{ matrix.os }}
-          path: build/Fmvst_artefacts/Release/
+          path: ${{ runner.os == 'macOS' && 'build/Fmvst-macOS.zip' || 'build/Fmvst_artefacts/Release/' }}
