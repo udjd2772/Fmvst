@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.22)
+project(Fmvst VERSION 0.1.0)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+option(FMVST_BUILD_PLUGIN "Build the JUCE plugin" ON)
+
+enable_testing()
+add_executable(render_test tests/render_test.cpp src/bank/GmBank.cpp)
+add_test(NAME render_test COMMAND render_test)
+
+if(FMVST_BUILD_PLUGIN)
+  include(FetchContent)
+  FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.4 GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(JUCE)
+
+  set(FORMATS VST3 Standalone)
+  if(APPLE)
+    list(APPEND FORMATS AU)
+  endif()
+
+  juce_add_plugin(Fmvst
+    PRODUCT_NAME "Fmvst"
+    PLUGIN_MANUFACTURER_CODE Udjd
+    PLUGIN_CODE Fmv1
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    VST3_CATEGORIES Instrument Synth
+    FORMATS ${FORMATS})
+
+  target_sources(Fmvst PRIVATE src/bank/GmBank.cpp src/plugin/Processor.cpp src/plugin/Editor.cpp)
+  target_compile_definitions(Fmvst PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+  target_link_libraries(Fmvst PRIVATE juce::juce_audio_utils
+    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+endif()
