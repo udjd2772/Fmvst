@@ -3,6 +3,7 @@
 #include "Drums.h"
 #include "Effects.h"
 #include "../piano/Piano.h"
+#include "../spectral/Spectral.h"
 #include "../bank/Loudness.h"
 #include <array>
 
@@ -21,6 +22,7 @@ public:
         for (auto& v : voices) v.prepare(rate);
         for (auto& v : piano) v.prepare(rate);
         for (auto& d : drums) d.prepare(rate);
+        for (auto& v : spec) v.prepare(rate);
         prepareSympathetic();
         chorus.prepare(rate); reverb.prepare(rate);
         hall.prepare(rate, 4.2, 3200);             // long, dark tail for the concert piano
@@ -37,15 +39,25 @@ public:
         if (velocity <= 0) { noteOff(ch, note); return; }
         ++stamp;
         if (ch == 9) {
-            if (note < 35 || note > 81) return;
-            if (note == 42 || note == 44 || note == 46)          // hi-hat choke group
+            if (note == 42 || note == 44 || note == 46) {        // hi-hat choke group
                 for (auto& d : drums) if (d.active && d.note == 46) d.stop();
-            makeRoom();
-            slot(drums).start(note, velocity, stamp);
+                for (auto& v : spec) if (v.active && v.channel == 9 && v.note == 46) v.kill();
+            }
+            if (const SpecPatch* sample = spectralDrum(note)) {
+                makeRoom();
+                slot(spec).start(ch, note, velocity, *sample, -1, stamp);
+            } else if (note >= 35 && note <= 81) {
+                makeRoom();
+                slot(drums).start(note, velocity, stamp);
+            }
         } else if (parts[ch].program <= 2) {
             for (auto& v : piano) if (v.active && v.channel == ch && v.note == note) v.retrigger();
             makeRoom();
             slot(piano).start(ch, note, velocity, tone, stamp, parts[ch].program);
+        } else if (const SpecPatch* patch = spectralPatch(parts[ch].program)) {
+            for (auto& v : spec) if (v.active && v.channel == ch && v.note == note) { v.held = v.sustained = false; }
+            makeRoom();
+            slot(spec).start(ch, note, velocity, *patch, parts[ch].program, stamp);
         } else {
             for (auto& v : voices) if (v.active && v.channel == ch && v.note == note) { v.held = v.sustained = false; }
             makeRoom();
@@ -59,6 +71,8 @@ public:
             if (v.active && v.held && v.channel == ch && v.note == note) { v.sustained = parts[ch].pedal; v.release(); }
         for (auto& v : piano)
             if (v.active && v.held && v.channel == ch && v.note == note) { v.sustained = parts[ch].pedal; v.release(); }
+        for (auto& v : spec)
+            if (v.active && v.held && v.channel == ch && v.note == note) { v.sustained = parts[ch].pedal; v.release(); }
     }
 
     void programChange(int ch, int program) { parts[ch].program = program & 127; }
@@ -70,6 +84,7 @@ public:
         for (const auto& v : voices) n += v.active && !v.dying;
         for (const auto& v : piano) n += v.active && !v.dying;
         for (const auto& v : drums) n += v.active && !v.dying;
+        for (const auto& v : spec) n += v.active && !v.dying;
         return n;
     }
 
@@ -92,9 +107,11 @@ public:
             if (!p.pedal) {
                 for (auto& v : voices) if (v.channel == ch) v.sustained = false;
                 for (auto& v : piano) if (v.channel == ch) v.sustained = false;
+                for (auto& v : spec) if (v.channel == ch) v.sustained = false;
             }
             break;
         case 120:
+            for (auto& v : spec) if (v.channel == ch) v.kill();
             if (ch == 9) for (auto& d : drums) d.kill();
             else {
                 for (auto& v : voices) if (v.channel == ch) v.kill();
@@ -106,6 +123,7 @@ public:
         case 123:
             for (auto& v : voices) if (v.channel == ch) { v.held = false; v.sustained = false; }
             for (auto& v : piano) if (v.channel == ch) { v.held = false; v.sustained = false; }
+            for (auto& v : spec) if (v.channel == ch) { v.held = false; v.sustained = false; }
             break;
         default: break;
         }
@@ -156,6 +174,20 @@ private:
             mix(9, 1.f, 0, .12f);
         }
 
+        for (auto& v : spec) if (v.active) {
+            float a[kChunk] = {}, b[kChunk] = {};
+            const auto& p = parts[v.channel];
+            v.render(a, b, n, p.bend, p.mod);
+            const float g = p.volume * p.volume * p.expression * p.expression;
+            const float gl = g * std::min(1.f, 2 - 2 * p.pan), gr = g * std::min(1.f, 2 * p.pan);
+            const float room = std::min(1.f, (v.channel == 9 ? .10f : .16f) + p.reverb), ch = p.chorus;
+            for (int k = 0; k < n; ++k) {
+                const float x = a[k] * gl, y = b[k] * gr;
+                l[k] += x; r[k] += y;
+                rs[k] += (x + y) * .5f * room; cs[k] += (x + y) * .5f * ch;
+            }
+        }
+
         if (tick++ % 4 == 0) updateDampers();
         // piano buses: 0 concert, 1 bright (own strings and room send), 2 CP80 (dry stage piano)
         float pl[3][kChunk] = {}, pr[3][kChunk] = {}, send[3] = {0, 0, 0}, hs[kChunk] = {}, chorusSend = 0;
@@ -193,14 +225,15 @@ private:
     void makeRoom() {
         if (activeVoices() < kPolyphony) return;
         float best = 1e30f;
-        PianoVoice* p = nullptr; Voice* v = nullptr; DrumVoice* d = nullptr;
+        PianoVoice* p = nullptr; Voice* v = nullptr; DrumVoice* d = nullptr; SpecVoice* q = nullptr;
         auto score = [this](float level, uint64_t age, bool ringing) {
             return (level + 1e-5f) * (ringing ? 4.f : 1.f) / (1.f + .002f * (float)(stamp - age));
         };
         for (auto& x : piano) if (x.active && !x.dying) { const float s = score(x.level, x.age, x.held); if (s < best) { best = s; p = &x; v = nullptr; d = nullptr; } }
         for (auto& x : voices) if (x.active && !x.dying) { const float s = score(x.level, x.age, x.held); if (s < best) { best = s; v = &x; p = nullptr; d = nullptr; } }
         for (auto& x : drums) if (x.active && !x.dying) { const float s = score(x.level, x.age, false); if (s < best) { best = s; d = &x; p = nullptr; v = nullptr; } }
-        if (p) p->kill(); else if (v) v->kill(); else if (d) d->kill();
+        for (auto& x : spec) if (x.active && !x.dying) { const float s = score(x.level, x.age, x.held); if (s < best) { best = s; q = &x; p = nullptr; v = nullptr; d = nullptr; } }
+        if (q) q->kill(); else if (p) p->kill(); else if (v) v->kill(); else if (d) d->kill();
     }
 
     template <class Pool> static typename Pool::value_type& slot(Pool& pool) {
@@ -230,6 +263,7 @@ private:
 
     std::array<Voice, kSlots> voices;
     std::array<PianoVoice, kSlots> piano;
+    std::array<SpecVoice, kSlots> spec;
     std::array<DrumVoice, kDrumSlots> drums;
     std::array<Part, 16> parts;
     std::array<Sympathetic, 2> sympathetic;

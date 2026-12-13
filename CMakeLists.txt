@@ -12,10 +12,17 @@ else()
 endif()
 
 enable_testing()
-add_executable(render_test tests/render_test.cpp src/bank/GmBank.cpp)
+file(GLOB FMVST_DATA CONFIGURE_DEPENDS src/data/*.cpp)
+add_library(fmvst_bank STATIC src/bank/GmBank.cpp ${FMVST_DATA})
+add_executable(render_test tests/render_test.cpp)
+target_link_libraries(render_test PRIVATE fmvst_bank)
 add_test(NAME render_test COMMAND render_test)
-add_executable(piano_probe tests/piano_probe.cpp src/bank/GmBank.cpp)
-add_executable(level_bank tools/level_bank.cpp src/bank/GmBank.cpp)
+add_executable(piano_probe tests/piano_probe.cpp)
+target_link_libraries(piano_probe PRIVATE fmvst_bank)
+add_executable(probe tools/probe.cpp)
+target_link_libraries(probe PRIVATE fmvst_bank)
+add_executable(level_bank tools/level_bank.cpp)
+target_link_libraries(level_bank PRIVATE fmvst_bank)
 
 
 if(FMVST_BUILD_PLUGIN)
@@ -34,8 +41,8 @@ if(FMVST_BUILD_PLUGIN)
     VST3_CATEGORIES Instrument Synth
     FORMATS ${FORMATS})
 
-  target_sources(Fmvst PRIVATE src/bank/GmBank.cpp src/plugin/Processor.cpp src/plugin/Editor.cpp)
+  target_sources(Fmvst PRIVATE src/plugin/Processor.cpp src/plugin/Editor.cpp)
   target_compile_definitions(Fmvst PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-  target_link_libraries(Fmvst PRIVATE juce::juce_audio_utils
+  target_link_libraries(Fmvst PRIVATE fmvst_bank juce::juce_audio_utils
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 endif()

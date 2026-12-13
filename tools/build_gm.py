@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+"""Generate src/data/*.cpp: GM programs and drum kit fitted to several sample sets.
+
+  python3 -I tools/build_gm.py <lib dir> <out dir> drums|<program 1..128> ...
+<lib dir> holds gugs/ fluid/ vsco/ vcsl/ vdrums/ (git clones, see tools/SOURCES.md)."""
+import json, os, re, subprocess, sys
+from concurrent.futures import ProcessPoolExecutor
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fmvstlib as L
+import sf2
+
+LIB = OUT = None
+FONTS = {}
+def font(name):
+    if name not in FONTS:
+        FONTS[name] = sf2.SoundFont(os.path.join(LIB, {'gugs': 'gugs/GeneralUser-GS.sf2', 'fluid': 'fluid/SF3/FluidR3.sf3'}[name]))
+    return FONTS[name]
+
+# ---------------------------------------------------------------- programs
+# program: (instrument analysed, kind S=sustained D=decaying O=one shot, partials H=harmonic I=modes,
+#           release s, stereo width, low key, high key, real recordings [(library, folder)])
+def P(name, kind='S', mode='H', rel=.25, width=.15, lo=36, hi=96, real=()):
+    return dict(name=name, kind=kind, mode=mode, release=rel, width=width, lo=lo, hi=hi, real=list(real))
+V, C = 'vsco', 'vcsl'
+PROGRAMS = {
+ 4: P('Honky-tonk upright', 'D', lo=28, hi=96, real=[(C, 'Upright Piano, Knight/Sustains')]),
+ 5: P('Rhodes electric piano', 'D', lo=28, hi=96),
+ 6: P('FM electric piano (DX)', 'D', lo=28, hi=96, real=[(C, 'TX81Z/FM Piano')]),
+ 7: P('French harpsichord', 'D', rel=.12, lo=36, hi=88, real=[(C, 'Harpsichord, French/Sustains')]),
+ 8: P('Hohner Clavinet', 'D', rel=.08, lo=28, hi=88),
+ 9: P('Celesta', 'O', 'I', .5, lo=60, hi=100),
+ 10: P('Glockenspiel', 'O', 'I', 1.0, lo=72, hi=108, real=[(C, 'Struck Idiophones/Glockenspiel')]),
+ 11: P('Music box', 'O', 'I', 1.0, lo=60, hi=96),
+ 12: P('Vibraphone', 'D', 'I', .5, .3, 48, 92),
+ 13: P('Marimba', 'O', 'I', .3, lo=40, hi=92, real=[(C, 'Struck Idiophones/Marimba')]),
+ 14: P('Xylophone', 'O', 'I', .2, lo=60, hi=100, real=[(V, 'Percussion/Xylo')]),
+ 15: P('Tubular bells', 'O', 'I', 1.5, lo=55, hi=80),
+ 16: P('Hammered dulcimer', 'D', rel=.6, lo=48, hi=92),
+ 17: P('Hammond drawbar organ', rel=.08, lo=36, hi=96),
+ 18: P('Percussive organ', rel=.08, lo=36, hi=96),
+ 19: P('Rock organ with rotary', rel=.12, width=.5, lo=36, hi=96),
+ 20: P('Pipe church organ', rel=.6, width=.6, lo=36, hi=96, real=[(C, 'Pipe Organ/Loud')]),
+ 21: P('Reed organ / harmonium', rel=.2, lo=36, hi=92),
+ 22: P('Accordion', rel=.12, width=.3, lo=48, hi=92),
+ 23: P('Hohner harmonica', rel=.12, lo=48, hi=92, real=[(C, 'Harmonica-Hohner-Special20-C/Sustains/Normal')]),
+ 24: P('Bandoneon', rel=.12, width=.3, lo=48, hi=92),
+ 25: P('Nylon classical guitar', 'D', rel=.2, lo=40, hi=84),
+ 26: P('Steel acoustic guitar', 'D', rel=.2, lo=40, hi=84),
+ 27: P('Jazz archtop guitar', 'D', rel=.12, lo=40, hi=84),
+ 28: P('Clean electric guitar', 'D', rel=.12, lo=40, hi=88),
+ 29: P('Palm muted guitar', 'D', rel=.06, lo=40, hi=80),
+ 30: P('Overdriven guitar', 'S', rel=.12, lo=40, hi=84),
+ 31: P('Distortion guitar', 'S', rel=.12, lo=40, hi=84),
+ 32: P('Guitar harmonics', 'D', rel=.5, lo=52, hi=92),
+ 33: P('Upright acoustic bass', 'D', rel=.15, lo=28, hi=64, real=[(V, 'Solo Contrabass/Pizz')]),
+ 34: P('Fingered electric bass', 'D', rel=.1, lo=28, hi=64),
+ 35: P('Picked electric bass', 'D', rel=.1, lo=28, hi=64),
+ 36: P('Fretless bass', 'D', rel=.12, lo=28, hi=64),
+ 37: P('Slap bass (thumb)', 'D', rel=.08, lo=28, hi=64),
+ 38: P('Slap bass (pop)', 'D', rel=.08, lo=28, hi=64),
+ 39: P('Synth bass 1 (analog)', 'D', rel=.08, lo=24, hi=64),
+ 40: P('Synth bass 2', 'D', rel=.08, lo=24, hi=64),
+ 41: P('Solo violin', rel=.2, lo=55, hi=96, real=[(V, 'Solo Violin/Arco Vib')]),
+ 42: P('Viola', rel=.22, lo=48, hi=88, real=[(V, 'Viola Section/susvib')]),
+ 43: P('Cello', rel=.25, lo=36, hi=76, real=[(V, 'Cello Section/susvib')]),
+ 44: P('Contrabass', rel=.25, lo=28, hi=60, real=[(V, 'Solo Contrabass/SusVib')]),
+ 45: P('Tremolo strings', rel=.3, width=.7, lo=36, hi=92, real=[(V, 'Violin Section/Trem')]),
+ 46: P('Pizzicato strings', 'O', rel=.15, width=.6, lo=40, hi=88, real=[(V, 'Violin Section/Pizz')]),
+ 47: P('Concert harp', 'O', rel=1.0, width=.4, lo=36, hi=96, real=[(C, 'Concert Harp'), (V, 'Strings/Harp')]),
+ 48: P('Timpani', 'O', 'I', .6, .3, 36, 57),
+ 49: P('String ensemble', rel=.45, width=.75, lo=36, hi=96, real=[(V, 'Violin Section/susVib')]),
+ 50: P('Slow string ensemble', rel=.8, width=.75, lo=36, hi=92, real=[(V, 'Viola Section/susvib')]),
+ 51: P('Synth strings 1', rel=.6, width=.8, lo=36, hi=96),
+ 52: P('Synth strings 2', rel=.9, width=.8, lo=36, hi=96),
+ 53: P('Choir aahs', rel=.45, width=.7, lo=43, hi=84),
+ 54: P('Voice oohs', rel=.35, width=.4, lo=43, hi=84),
+ 55: P('Synth voice', rel=.45, width=.6, lo=43, hi=84),
+ 56: P('Orchestra hit', 'O', 'I', .4, .7, 48, 72),
+ 57: P('Trumpet', rel=.12, lo=54, hi=86, real=[(V, 'Brass/Trumpet/sus')]),
+ 58: P('Tenor trombone', rel=.15, lo=40, hi=72, real=[(V, 'Tenor Trombone/sus')]),
+ 59: P('Tuba', rel=.18, lo=28, hi=58, real=[(V, 'Brass/Tuba/sus')]),
+ 60: P('Harmon muted trumpet', rel=.1, lo=54, hi=84, real=[(V, 'Trumpet/harmonM-sus')]),
+ 61: P('French horn', rel=.25, width=.3, lo=40, hi=77, real=[(V, 'F Horn/sus')]),
+ 62: P('Brass section', rel=.2, width=.7, lo=40, hi=84),
+ 63: P('Synth brass 1', rel=.2, width=.6, lo=36, hi=92),
+ 64: P('Synth brass 2', rel=.3, width=.6, lo=36, hi=92),
+ 65: P('Soprano saxophone', rel=.1, lo=56, hi=87, real=[(C, 'Saxello/Non-Vibrato')]),
+ 66: P('Alto saxophone', rel=.12, lo=49, hi=81),
+ 67: P('Tenor saxophone', rel=.14, lo=44, hi=76, real=[(C, 'Tenor Saxophone/Non-Vibrato')]),
+ 68: P('Baritone saxophone', rel=.15, lo=36, hi=69),
+ 69: P('Oboe', rel=.1, lo=58, hi=88, real=[(V, 'Woodwinds/Oboe/Sus')]),
+ 70: P('English horn', rel=.12, lo=52, hi=81),
+ 71: P('Bassoon', rel=.12, lo=34, hi=72, real=[(V, 'Bassoon/sus')]),
+ 72: P('Bb clarinet', rel=.12, lo=50, hi=88, real=[(V, 'Clarinet/susLong')]),
+ 73: P('Piccolo', rel=.1, lo=74, hi=103, real=[(V, 'Piccolo/Sus')]),
+ 74: P('Concert flute', rel=.15, lo=60, hi=96, real=[(V, 'Flute/susNV')]),
+ 75: P('Alto recorder', rel=.1, lo=65, hi=91, real=[(C, 'Baroque Alto Recorder/Sustain')]),
+ 76: P('Pan flute', rel=.2, lo=60, hi=91),
+ 77: P('Blown bottle', rel=.2, lo=48, hi=84),
+ 78: P('Shakuhachi', rel=.2, lo=55, hi=84),
+ 79: P('Human whistle', rel=.12, lo=60, hi=96),
+ 80: P('Ocarina', rel=.1, lo=60, hi=91, real=[(C, 'Ocarina, Typical/Sustains/Sus')]),
+ 81: P('Square lead synth', rel=.1, lo=36, hi=96), 82: P('Saw lead synth', rel=.12, width=.3, lo=36, hi=96),
+ 83: P('Calliope lead', rel=.12, lo=48, hi=96), 84: P('Chiff lead', rel=.12, lo=48, hi=96),
+ 85: P('Charang lead', rel=.1, lo=36, hi=92), 86: P('Voice lead', rel=.2, width=.4, lo=43, hi=88),
+ 87: P('Fifths lead', rel=.15, width=.4, lo=36, hi=92), 88: P('Bass and lead', rel=.12, lo=28, hi=92),
+ 89: P('New age pad', rel=1.3, width=.8, lo=36, hi=92), 90: P('Warm pad', rel=1.2, width=.8, lo=36, hi=92),
+ 91: P('Polysynth pad', rel=.5, width=.8, lo=36, hi=92), 92: P('Choir pad', rel=1.2, width=.8, lo=36, hi=88),
+ 93: P('Bowed glass pad', rel=1.2, width=.8, lo=36, hi=92), 94: P('Metallic pad', rel=1.2, width=.8, lo=36, hi=92),
+ 95: P('Halo pad', rel=1.8, width=.85, lo=36, hi=92), 96: P('Sweep pad', rel=1.5, width=.85, lo=36, hi=88),
+ 97: P('Rain (synth FX)', 'D', 'I', 1.0, .8, 36, 84), 98: P('Soundtrack (synth FX)', rel=1.5, width=.8, lo=36, hi=84),
+ 99: P('Crystal (synth FX)', 'D', 'I', 1.0, .7, 48, 96), 100: P('Atmosphere (synth FX)', 'D', rel=1.2, width=.7, lo=36, hi=88),
+ 101: P('Brightness (synth FX)', 'D', rel=1.0, width=.7, lo=36, hi=88), 102: P('Goblins (synth FX)', rel=1.5, width=.8, lo=36, hi=84),
+ 103: P('Echoes (synth FX)', 'D', rel=1.5, width=.8, lo=36, hi=88), 104: P('Sci-fi (synth FX)', rel=1.0, width=.7, lo=36, hi=88),
+ 105: P('Sitar', 'D', rel=.4, lo=48, hi=84), 106: P('Banjo', 'D', rel=.12, lo=48, hi=88),
+ 107: P('Shamisen', 'D', rel=.1, lo=48, hi=84), 108: P('Koto', 'D', rel=.5, lo=48, hi=92),
+ 109: P('Kenyan kalimba', 'O', 'I', .4, lo=55, hi=91, real=[(C, 'Kalimba, Kenya')]),
+ 110: P('Highland bagpipe', rel=.1, lo=48, hi=86), 111: P('Fiddle', rel=.12, lo=55, hi=93),
+ 112: P('Shehnai', rel=.1, lo=55, hi=88),
+ 113: P('Tinkle bell', 'O', 'I', .8, lo=72, hi=100), 114: P('Agogo bells', 'O', 'I', .4, lo=55, hi=84),
+ 115: P('Steel drum', 'O', 'I', .4, lo=52, hi=88), 116: P('Woodblock', 'O', 'I', .1, lo=55, hi=89),
+ 117: P('Taiko drum', 'O', 'I', .6, .3, 36, 72), 118: P('Melodic tom', 'O', 'I', .4, lo=36, hi=76),
+ 119: P('Synth drum', 'O', 'I', .4, lo=36, hi=76), 120: P('Reverse cymbal', 'S', 'I', .1, .6, 48, 72),
+ 121: P('Guitar fret noise', 'O', 'I', .1, lo=48, hi=72), 122: P('Breath noise', 'O', 'I', .2, lo=48, hi=72),
+ 123: P('Seashore', 'S', 'I', 1.5, .8, 48, 72), 124: P('Bird tweet', 'O', 'I', .3, .5, 60, 84),
+ 125: P('Telephone ring', 'S', 'I', .1, lo=60, hi=72), 126: P('Helicopter', 'S', 'I', .8, .5, 48, 72),
+ 127: P('Applause', 'S', 'I', 1.0, .9, 48, 72), 128: P('Gunshot', 'O', 'I', .5, .3, 48, 72),
+}
+PRIMARY_ONLY = set(range(97, 105)) | set(range(121, 129)) | {56}   # effects: averaging would blur them
+
+# ---------------------------------------------------------------- recorded libraries
+def listing(lib):
+    return subprocess.run(['git', '-C', os.path.join(LIB, lib), 'ls-tree', '-r', '--name-only', 'HEAD'],
+                          capture_output=True, text=True, check=True).stdout.splitlines()
+
+def fetch(lib, files):
+    root = os.path.join(LIB, lib)
+    missing = [f for f in files if not os.path.exists(os.path.join(root, f))]
+    for i in range(0, len(missing), 40):
+        subprocess.run(['git', '-C', root, 'checkout', '-q', 'HEAD', '--'] + missing[i:i+40], check=True)
+
+WORDS = {'pp': 1, 'p': 2, 'soft': 2, 'mp': 3, 'med': 4, 'mf': 4, 'f': 5, 'loud': 5, 'ff': 6}
+
+def parse(name):
+    """(midi by name, loudness rank, round robin) of a sample file name."""
+    base = os.path.splitext(os.path.basename(name))[0]
+    m = None
+    for m in re.finditer(r'(?<![A-Za-z])([A-G])(#|b)?(-?\d)(?![\d])', base): pass
+    if not m: return None
+    midi = 12 * (int(m[3]) + 1) + {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}[m[1]]
+    midi += 1 if m[2] == '#' else -1 if m[2] == 'b' else 0
+    v = re.search(r'_(?:vl|v)(\d+)(?![\d])', base)
+    if v: level = int(v[1])
+    else:
+        words = [WORDS[w] for w in re.split(r'[_\- ]', base.lower()) if w in WORDS]
+        level = words[-1] if words else 3
+    r = re.search(r'rr(\d+)|_0(\d)$', base)
+    return midi, level, int(r[1] or r[2]) if r else 1
+
+def detect_pitch(x):
+    x = L.trim(x)
+    if x is None or len(x) < 4096: return 0
+    seg = x[int(.03 * L.SR):int(.5 * L.SR)]
+    X = np.fft.rfft(seg, 1 << 16); r = np.fft.irfft(np.abs(X) ** 2)
+    lo, hi = L.SR // 4500, L.SR // 25
+    top = r[lo:hi].max()
+    for k in range(lo + 1, hi - 1):
+        if r[k] > .8 * top and r[k] >= r[k-1] and r[k] >= r[k+1]: return L.SR / k
+    return 0
+
+def real_index(lib, folder):
+    files = [f for f in listing(lib) if folder.lower() in f.lower() and f.lower().endswith(('.wav', '.flac'))
+             and '/release' not in f.lower() and 'roll' not in os.path.basename(f).lower()]
+    found = {}
+    for f in files:
+        p = parse(f)
+        if p and (p[:2] not in found or p[2] < found[p[:2]][0]): found[p[:2]] = (p[2], f)
+    if not found: return []
+    items = [(m, lv, f) for (m, lv), (_, f) in found.items()]
+    # file names disagree about which octave is middle C: check against the audio
+    probe = sorted(items)[::max(1, len(items) // 6)][:6]
+    fetch(lib, [f for _, _, f in probe])
+    shifts = []
+    for m, _, f in probe:
+        hz = detect_pitch(L.load(os.path.join(LIB, lib, f), 2))
+        if hz:
+            diff = 69 + 12 * np.log2(hz / 440) - m
+            if abs(diff - 12 * round(diff / 12)) < 1.5: shifts.append(12 * round(diff / 12))
+    shift = int(np.median(shifts)) if shifts else 0
+    levels = sorted({lv for _, lv, _ in items})
+    return [(m + shift, (levels.index(lv) + 1) / len(levels), lib, f) for m, lv, f in items]
+
+def choose(index, key, rank):
+    near = [e for e in index if abs(e[0] - key) <= 3]
+    if not near: return None
+    return min(near, key=lambda e: (abs(e[0] - key), abs(e[1] - rank)))
+
+# ---------------------------------------------------------------- drum kit
+# note: (name, virtuosity path regex, vcsl path regex, transpose, loudness)
+def D(name, vd=None, vc=None, shift=0, loud=.14): return dict(name=name, vd=vd, vc=vc, shift=shift, loud=loud)
+DRUMS = {
+ 27: D('High Q'), 28: D('Slap', loud=.18), 29: D('Scratch push'), 30: D('Scratch pull'), 31: D('Sticks'),
+ 32: D('Square click'), 33: D('Metronome click'), 34: D('Metronome bell'),
+ 35: D('Acoustic bass drum', r'kickmic/kick/.*_snon_', loud=.42), 36: D('Bass drum 1', r'kickmic/kick/.*_snoff_', loud=.45),
+ 37: D('Side stick', r'snaremic/snare/.*_crossstick_', loud=.16), 38: D('Acoustic snare', r'snaremic/snare/.*_center_', loud=.3),
+ 39: D('Hand clap', vc=r'Struck Idiophones/Claps/', loud=.22), 40: D('Electric snare', r'snaremic/snare/.*_rimshot_', loud=.3),
+ 41: D('Low floor tom', r'mid/ltom/.*_center_', shift=-3, loud=.3), 42: D('Closed hi-hat', r'oh/hh/.*_closed_', loud=.09),
+ 43: D('High floor tom', r'mid/ltom/.*_center_', loud=.29), 44: D('Pedal hi-hat', r'oh/hh/.*_pedal_', loud=.08),
+ 45: D('Low tom', r'mid/ltom/.*_center_', shift=3, loud=.28), 46: D('Open hi-hat', r'oh/hh/.*_open_', loud=.11),
+ 47: D('Low-mid tom', r'mid/htom/.*_center_', shift=-3, loud=.28), 48: D('Hi-mid tom', r'mid/htom/.*_center_', loud=.27),
+ 49: D('Crash cymbal 1', r'oh/crash/.*_crash_crash_', loud=.2), 50: D('High tom', r'mid/htom/.*_center_', shift=3, loud=.26),
+ 51: D('Ride cymbal 1', r'oh/ride/.*_ride_ride_', loud=.1), 52: D('Chinese cymbal', loud=.18),
+ 53: D('Ride bell', r'oh/ride/.*_bell_', loud=.13), 54: D('Tambourine', r'perc/close/tambourine/', r'Struck Idiophones/Tambourine 1/', loud=.13),
+ 55: D('Splash cymbal', r'oh/crash/.*_sizzle_', loud=.16), 56: D('Cowbell', r'perc/close/cowbell/', r'Struck Idiophones/Cowbells', loud=.16),
+ 57: D('Crash cymbal 2', r'oh/flatride/.*_crash_', loud=.2), 58: D('Vibraslap', r'perc/close/vibraslap/'),
+ 59: D('Ride cymbal 2', r'oh/flatride/.*_ride_ride_', loud=.1),
+ 60: D('High bongo', r'perc/close/bongoh/'), 61: D('Low bongo', r'perc/close/bongol/'),
+ 62: D('Mute high conga', r'perc/close/conga/.*Conga_17_HitHM'), 63: D('Open high conga', r'perc/close/conga/.*Conga_22_HitN'),
+ 64: D('Low conga', r'perc/close/tumba/'), 65: D('High timbale', r'perc/oh/timbales/.*timb13'), 66: D('Low timbale', r'perc/oh/timbales/.*timb14'),
+ 67: D('High agogo', r'perc/close/agogo/Agogo_High', r'Agogo_High'), 68: D('Low agogo', r'perc/close/agogo/Agogo_Low', r'Agogo_Low'),
+ 69: D('Cabasa', r'perc/close/cabasa/', r'Struck Idiophones/Cabasa/'), 70: D('Maracas', r'perc/close/shaker/.*Shake1D', r'Shaker, Small/', loud=.11),
+ 71: D('Short whistle', r'perc/close/whistle/.*Short', loud=.14), 72: D('Long whistle', r'perc/close/whistle/.*Long', loud=.14),
+ 73: D('Short guiro', r'perc/close/guiro/.*Fast', loud=.12), 74: D('Long guiro', r'perc/close/guiro/.*Med', r'Struck Idiophones/Guiro/', loud=.12),
+ 75: D('Claves', r'perc/close/claves/', r'Struck Idiophones/Claves/'), 76: D('High wood block', r'perc/oh/woodblock/.*woodblock_hi'),
+ 77: D('Low wood block', r'perc/oh/woodblock/.*woodblock_lo'), 78: D('Mute cuica', r'perc/oh/cuica/.*Long_p7'),
+ 79: D('Open cuica', r'perc/oh/cuica/.*Long_p2'), 80: D('Mute triangle', r'perc/close/triangle/.*HitM', loud=.1),
+ 81: D('Open triangle', r'perc/close/triangle/.*_Hit_', r'Struck Idiophones/Triangles/', loud=.1),
+ 82: D('Shaker', r'perc/close/shaker/.*Shake1U', r'Shaker, Large/', loud=.11), 83: D('Jingle bell', r'perc/close/sleighbells/', r'Sleigh Bells/', loud=.12),
+ 84: D('Bell tree', r'perc/close/belltree/', r'Bell Tree/Stroke', loud=.12), 85: D('Castanets'), 86: D('Mute surdo', loud=.3), 87: D('Open surdo', loud=.3),
+}
+DRUM_LAYERS = [(35, .25), (80, .65), (122, 1.0)]
+
+def drum_index(lib, pattern):
+    files = [f for f in listing(lib) if re.search(pattern, f) and f.lower().endswith(('.wav', '.flac'))]
+    found = {}
+    for f in files:
+        base = os.path.splitext(os.path.basename(f))[0]
+        span = re.search(r'_(\d+)_(\d+)(?:_|$)', base)
+        v = re.search(r'_(?:vl|v)(\d+)(?![\d])', base)
+        r = re.search(r'rr(\d+)|-(\d+)$|_(\d+)$', base)
+        level = int(v[1]) if v else int(span[2]) if span and int(span[2]) > 20 else 1
+        take = int(next(g for g in r.groups() if g)) if r else 1
+        if level not in found or take < found[level][0]: found[level] = (take, f)
+    levels = sorted(found)
+    return [((i + 1) / len(levels), lib, found[lv][1]) for i, lv in enumerate(levels)]
+
+def analyse_drum(job):
+    note, spec, velocity, chosen = job
+    results, raw = [], None
+    ratio = 2 ** (spec['shift'] / 12)
+    for _, lib, f in chosen:
+        x = L.load(os.path.join(LIB, lib, f))
+        if spec['shift']: x = np.interp(np.arange(0, len(x) - 1, ratio), np.arange(len(x)), x)
+        r = L.analyse(x, 0, False, True, False)
+        if r:
+            results.append(r)
+            if raw is None: raw = x
+    for name in ('gugs', 'fluid'):
+        x = font(name).note(128, 0, note, velocity, 6.0)
+        if x is None: continue
+        r = L.analyse(x, 0, False, True, False)
+        if r:
+            results.append(r)
+            if raw is None: raw = x
+    merged = L.combine(results, True)
+    if merged is None: return None
+    return note, velocity, L.normalise(merged, spec['loud']), len(results), L.trim(raw)[:int(1.5 * L.SR)].astype(np.float32), bool(chosen)
+
+def build_drums(pool):
+    jobs = []
+    for note, spec in DRUMS.items():
+        indexes = [drum_index(lib, spec[k]) for k, lib in (('vd', 'vdrums'), ('vc', 'vcsl')) if spec[k]]
+        for velocity, rank in DRUM_LAYERS:
+            chosen = [min(ix, key=lambda e: abs(e[0] - rank)) for ix in indexes if ix]
+            for c in chosen: fetch(c[1], [c[2]])
+            jobs.append((note, spec, velocity, chosen))
+    done = {(r[0], r[1]): r for r in pool.map(analyse_drum, jobs) if r}
+    have = []
+    with open(f'{OUT}/Drums.cpp', 'w') as f:
+        f.write('// GENERATED by tools/build_gm.py: GM/GS percussion. See tools/SOURCES.md.\n')
+        f.write('#include "../spectral/Spectral.h"\nnamespace fmvst {\n')
+        for note in DRUMS:
+            layers = [(v, done[note, v]) for v, _ in DRUM_LAYERS if (note, v) in done]
+            if not layers: continue
+            while len(layers) < len(DRUM_LAYERS): layers.append(layers[-1])
+            write_notes(f, f'd{note}', [(note, v, r[2]) for v, r in layers], True)
+            f.write(f'static const SpecNote notes{note}[] = {{\n' + ''.join(note_row(f'd{note}', i, note, v, r[2], True) for i, (v, r) in enumerate(layers)) + '};\n')
+            f.write(f'extern const SpecPatch kDrum{note} = {{false, true, true, 0.1f, 0.f, 0.f, 0.35f, 1, {len(layers)}, notes{note}}};\n')
+            have.append(note)
+            layers[-1][1][4].tofile(f'{OUT}/refd{note}.f32')
+        f.write('}\n')
+    missing = [n for n in DRUMS if n not in have]
+    real = sum(1 for n in have if done.get((n, 122)) and done[n, 122][5])
+    json.dump(dict(notes=have, real=real, missing=missing), open(f'{OUT}/Drums.json', 'w'))
+    print(f'drums: {len(have)} sounds, {real} from real recordings, missing {missing}', flush=True)
+
+# ---------------------------------------------------------------- melodic programs
+LAYERS = [(48, .3), (112, 1.0)]      # velocity, loudness rank of the recording
+
+def analyse_note(job):
+    program, spec, key, velocity, chosen = job
+    sustained = spec['kind'] == 'S'
+    harmonic = spec['mode'] == 'H'
+    hold = 4.5 if sustained else 9.0
+    results, raw = [], None
+    for midi, _, lib, f in chosen:                                   # real recordings first
+        x = L.load(os.path.join(LIB, lib, f))
+        results.append(L.analyse(x, 440 * 2 ** ((midi - 69) / 12), harmonic, False, sustained))
+        if raw is None: raw = x
+    for name in ('gugs', 'fluid'):
+        if program in PRIMARY_ONLY and name == 'fluid' and results: continue
+        x = font(name).note(0, program - 1, key, velocity, hold)
+        if x is None: continue
+        results.append(L.analyse(x, 440 * 2 ** ((key - 69) / 12), harmonic, False, sustained))
+        if raw is None: raw = x
+    merged = L.combine(results, not harmonic or program in PRIMARY_ONLY)
+    if merged is None: return None
+    return key, velocity, L.normalise(merged, .25), len([r for r in results if r]), raw[:int(1.5 * L.SR)].astype(np.float32)
+
+def keys_of(spec):
+    step = 4 if spec['hi'] - spec['lo'] > 30 else 3
+    keys = list(range(spec['lo'], spec['hi'] + 1, step))
+    if keys[-1] < spec['hi'] - 1: keys.append(spec['hi'])
+    return keys
+
+def write_notes(f, prefix, notes, drum):
+    for i, (key, velocity, r) in enumerate(notes):
+        n = len(r['freqs'])
+        ref = r['hz'] if r['hz'] > 0 else 1.0
+        freq = np.clip(np.round(r['freqs'] * (1 if drum else 512 / ref)), 1, 65535).astype(int)
+        f.write(f'static const uint16_t {prefix}f{i}[] = {{{",".join(map(str, freq))}}};\n')
+        f.write(f'static const uint8_t {prefix}a{i}[] = {{{",".join(map(str, L.code(r["amp"][:n]).ravel()))}}};\n')
+        f.write(f'static const uint8_t {prefix}n{i}[] = {{{",".join(map(str, L.code(r["noise"]).ravel()))}}};\n')
+        track = np.clip(np.round(r['pitch'] / 10), -127, 127).astype(int)
+        f.write(f'static const int8_t {prefix}p{i}[] = {{{",".join(map(str, track))}}};\n')
+
+def note_row(prefix, i, key, velocity, r, drum):
+    hz = 0.0 if drum else r['hz']
+    return f' {{{key},{velocity},{len(r["freqs"])},{hz:.3f}f,{prefix}f{i},{prefix}a{i},{prefix}n{i},{prefix}p{i}}},\n'
+
+def build_program(program, pool):
+    spec = PROGRAMS[program]
+    indexes = [real_index(lib, folder) for lib, folder in spec['real']]
+    jobs = []
+    for key in keys_of(spec):
+        for velocity, rank in LAYERS:
+            chosen = [c for c in (choose(ix, key, rank) for ix in indexes) if c]
+            for c in chosen: fetch(c[2], [c[3]])
+            jobs.append((program, spec, key, velocity, chosen))
+    done = {(r[0], r[1]): r for r in pool.map(analyse_note, jobs) if r}
+    keys = [k for k in keys_of(spec) if all((k, v) in done for v, _ in LAYERS)]
+    if not keys: raise RuntimeError(f'program {program}: nothing analysed')
+    notes = [(k, v, done[k, v][2]) for k in keys for v, _ in LAYERS]
+    rates = [r['vibrato'] for _, _, r in notes if r['vibrato'][0] > 0]
+    vib = (float(np.median([a for a, _ in rates])), float(np.median([b for _, b in rates]))) if len(rates) > len(notes) / 3 else (0, 0)
+    with open(f'{OUT}/P{program:03d}.cpp', 'w') as f:
+        f.write(f'// GENERATED by tools/build_gm.py: GM {program} "{spec["name"]}". See tools/SOURCES.md.\n')
+        f.write('#include "../spectral/Spectral.h"\nnamespace fmvst {\n')
+        write_notes(f, 'n', notes, False)
+        f.write('static const SpecNote notes[] = {\n' + ''.join(note_row('n', i, k, v, r, False) for i, (k, v, r) in enumerate(notes)) + '};\n')
+        f.write(f'extern const SpecPatch kProgram{program:03d} = {{{str(spec["kind"] == "S").lower()}, {str(spec["kind"] == "O").lower()}, false, '
+                f'{spec["release"]}f, {vib[0]:.2f}f, {vib[1]:.1f}f, {spec["width"]}f, {len(keys)}, {len(LAYERS)}, notes}};\n}}\n')
+    # reference audio for the automatic check
+    mid = keys[len(keys) // 2]
+    done[mid, 112][4].tofile(f'{OUT}/ref{program:03d}.f32')
+    info = dict(program=program, name=spec['name'], key=mid, keys=len(keys), real=[f'{l}: {d}' for (l, d), ix in zip(spec['real'], indexes) if ix],
+                sources=int(np.median([r[3] for r in done.values()])))
+    json.dump(info, open(f'{OUT}/P{program:03d}.json', 'w'))
+    print(f'GM {program:3d} {spec["name"]}: {len(keys)} keys, {info["sources"]} sources per note, vibrato {vib}', flush=True)
+
+def main():
+    global LIB, OUT
+    LIB, OUT = sys.argv[1], sys.argv[2]
+    os.makedirs(OUT, exist_ok=True)
+    with ProcessPoolExecutor(2) as pool:
+        for arg in sys.argv[3:]:
+            if arg == 'drums':
+                build_drums(pool)
+                continue
+            if os.path.exists(f'{OUT}/P{int(arg):03d}.json'): continue
+            try: build_program(int(arg), pool)
+            except Exception as e: print(f'GM {arg} FAILED: {type(e).__name__}: {e}', flush=True)
+
+def init_worker(lib):
+    global LIB
+    LIB = lib
+
+if __name__ == '__main__':
+    main()

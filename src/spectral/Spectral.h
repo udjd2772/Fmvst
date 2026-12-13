@@ -1,0 +1,212 @@
+// Analysis-driven voice: measured partials (or modes) and band noise, each with its own envelope.
+#pragma once
+#include "../dsp/Simd.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+
+namespace fmvst {
+constexpr int kFrames = 24, kBands = 20, kMaxPartials = 48;
+// seconds; the analyser (tools/fmvstlib.py) uses the same grid
+constexpr float kTimes[kFrames] = {0, .004f, .009f, .016f, .026f, .040f, .060f, .090f, .13f, .19f, .27f, .38f,
+                                   .52f, .70f, .95f, 1.3f, 1.75f, 2.3f, 3.0f, 3.9f, 5.0f, 6.2f, 7.5f, 9.0f};
+constexpr float kBandLow = 45, kBandHigh = 15000;
+
+struct SpecNote {
+    uint8_t key, velocity, partials;
+    float hz;                    // pitch of the recording (0 for drums)
+    const uint16_t* freq;        // pitched: ratio*512, drums: Hz
+    const uint8_t* amp;          // partials x kFrames, value = 2*(dB+120)
+    const uint8_t* noise;        // kBands x kFrames, band RMS, same coding
+    const int8_t* pitch;         // kFrames, units of 10 cents
+};
+
+struct SpecPatch {
+    bool sustained, oneShot, drum;
+    float release, vibratoRate, vibratoCents, width;
+    int keys, layers;            // notes[key * layers + layer], keys ascending, layers soft to loud
+    const SpecNote* notes;
+};
+
+const SpecPatch* spectralPatch(int program);   // nullptr when the program has no data
+const SpecPatch* spectralDrum(int note);
+
+class SpecVoice {
+public:
+    bool active = false, held = false, sustained = false, dying = false;
+    int channel = 0, note = 0, program = 0;
+    uint64_t age = 0;
+    float level = 0;
+
+    void prepare(double rate) {
+        sr = rate; active = false;
+        for (int b = 0; b < kBands; ++b) {
+            const double ratio = std::pow((double)kBandHigh / kBandLow, 1.0 / (kBands - 1));
+            const double fc = std::min(kBandLow * std::pow(ratio, b), rate * .45), q = std::sqrt(ratio) / (ratio - 1);
+            const double om = 6.283185307179586 * fc / rate, alpha = std::sin(om) / (2 * q), a0 = 1 + alpha;
+            nb0[b] = float(alpha / a0); na1[b] = float(-2 * std::cos(om) / a0); na2[b] = float((1 - alpha) / a0);
+            // RMS of this filter driven by uniform white noise (variance 1/3), from its impulse response
+            double x1 = 0, x2 = 0, y1 = 0, y2 = 0, energy = 0;
+            for (int i = 0; i < 16000; ++i) {
+                const double x = i == 0 ? 1 : 0, y = nb0[b] * (x - x2) - na1[b] * y1 - na2[b] * y2;
+                x2 = x1; x1 = x; y2 = y1; y1 = y; energy += y * y;
+            }
+            norm[b] = float(1.0 / std::sqrt(energy / 3.0 + 1e-12));
+        }
+    }
+
+    void start(int ch, int n, int velocity, const SpecPatch& p, int prog, uint64_t stamp) {
+        channel = ch; note = n; program = prog; age = stamp; patch = &p;
+        active = held = true; sustained = dying = false; t = 0; releaseGain = 1; fade = 1; level = 1;
+        rng = (uint32_t)stamp * 2654435761u | 1u;
+
+        int k = 0;
+        for (int i = 1; i < p.keys; ++i)
+            if (std::abs(p.notes[i * p.layers].key - n) < std::abs(p.notes[k * p.layers].key - n)) k = i;
+        const SpecNote* row = &p.notes[k * p.layers];
+        int lo = 0;
+        while (lo < p.layers - 2 && velocity >= row[lo + 1].velocity) ++lo;
+        a = &row[lo]; b = &row[std::min(lo + 1, p.layers - 1)];
+        mix = a == b ? 0.f : std::clamp((velocity - a->velocity) / float(b->velocity - a->velocity), 0.f, 1.f);
+        main = mix < .5f ? a : b;
+
+        gain = std::pow(velocity / 127.f, 1.5f) * 1.3f;
+        base = p.drum ? 1.0 : 440.0 * std::pow(2.0, (n - 69) / 12.0) / main->hz;   // transposition of the recording
+        if (p.drum) base = 1.0 + .006 * random();                                  // no two hits alike
+        count = main->partials; groups = (count + 3) / 4;
+        for (int i = 0; i < groups * 4; ++i) {
+            const float phase = p.drum ? 3.14159f * random() : .9f * random();
+            re[i] = std::cos(phase); im[i] = std::sin(phase);
+            amp[i] = 0; pan[i] = i < count ? p.width * random() : 0;
+            wobble[i] = 3.14159f * random(); speed[i] = .6f + .5f * std::fabs(random());
+        }
+        // only the noise bands that the recording actually uses
+        int top = 0;
+        for (int bnd = 0; bnd < kBands; ++bnd)
+            for (int f = 0; f < kFrames; ++f) if (main->noise[bnd * kFrames + f] > 70) { top = bnd + 1; break; }
+        bandGroups = (top + 3) / 4;
+        for (int i = 0; i < kBands; ++i) { z1[i] = z2[i] = bandAmp[i] = 0; }
+        x1 = x2 = 0;
+    }
+
+    void release() { held = false; }
+    void kill() { if (!dying) { dying = true; fadeStep = float(1.0 / (.006 * sr)); } }
+
+    // Adds up to 32 samples into left/right.
+    void render(float* left, float* right, int n, double bend, double modWheel) {
+        const float end = float(t + n / sr);
+        int f = 0;
+        while (f < kFrames - 2 && kTimes[f + 1] <= end) ++f;
+        const float x = std::clamp((end - kTimes[f]) / (kTimes[f + 1] - kTimes[f]), 0.f, 1.f);
+        if (!patch->oneShot && !held && !sustained) releaseGain *= float(std::exp(-6.9 * n / (patch->release * sr)));
+        float tail = 1;
+        if (end > kTimes[kFrames - 1] && !patch->sustained) tail = std::exp(-(end - kTimes[kFrames - 1]) * 1.5f);
+        const float g = gain * releaseGain * tail;
+
+        const float cents = 10.f * (main->pitch[f] * (1 - x) + main->pitch[f + 1] * x);
+        const double depth = patch->vibratoCents * std::min(1.0, std::max(0.0, t - .15) * 2.5) + modWheel * 35;
+        const double vib = std::sin(6.283185307179586 * (patch->vibratoRate > 0 ? patch->vibratoRate : 5.3) * t);
+        const double pitch = base * bend * std::pow(2.0, (cents + depth * vib) / 1200.0);
+
+        float c[kMaxPartials], s[kMaxPartials], step[kMaxPartials], gl[kMaxPartials], gr[kMaxPartials];
+        float loud = 0;
+        for (int i = 0; i < groups * 4; ++i) {
+            float target = 0; double hz = 0;
+            if (i < count) {
+                hz = (patch->drum ? (double)main->freq[i] : main->freq[i] / 512.0 * main->hz) * pitch;
+                if (hz < sr * .46) {
+                    target = value(&Source::amp, i, f, x) * g;
+                    if (patch->sustained && t > 1) target *= 1 + .07f * std::sin(float(6.2832 * speed[i] * t) + wobble[i]);
+                }
+            }
+            const double om = 6.283185307179586 * hz / sr;
+            c[i] = (float)std::cos(om); s[i] = (float)std::sin(om);
+            step[i] = (target - amp[i]) / n;
+            gl[i] = 1 - pan[i]; gr[i] = 1 + pan[i];
+            loud += target;
+            const float m = 1.5f - .5f * (re[i] * re[i] + im[i] * im[i]);     // keep the phasor on the unit circle
+            re[i] *= m; im[i] *= m;
+        }
+
+        float acc[2][32][4] = {};
+        for (int i = 0; i < groups * 4; i += 4) {
+            F4 u = F4::load(re + i), v = F4::load(im + i), e = F4::load(amp + i);
+            const F4 cr = F4::load(c + i), sr4 = F4::load(s + i), d = F4::load(step + i), l = F4::load(gl + i), r = F4::load(gr + i);
+            for (int k = 0; k < n; ++k) {
+                const F4 nu = u * cr - v * sr4;
+                v = u * sr4 + v * cr; u = nu; e = e + d;
+                const F4 y = v * e;
+                (F4::load(acc[0][k]) + y * l).store(acc[0][k]);
+                (F4::load(acc[1][k]) + y * r).store(acc[1][k]);
+            }
+            u.store(re + i); v.store(im + i); e.store(amp + i);
+        }
+
+        if (bandGroups > 0) {
+            float bstep[kBands] = {};
+            for (int i = 0; i < bandGroups * 4; ++i) {
+                const float target = value(&Source::noise, i, f, x) * g * norm[i];
+                bstep[i] = (target - bandAmp[i]) / n;
+                loud += target / norm[i];
+            }
+            float white[32];
+            for (int k = 0; k < n; ++k) white[k] = random();
+            for (int i = 0; i < bandGroups * 4; i += 4) {
+                F4 s1 = F4::load(z1 + i), s2 = F4::load(z2 + i), e = F4::load(bandAmp + i);
+                const F4 bb = F4::load(nb0 + i), p1 = F4::load(na1 + i), p2 = F4::load(na2 + i), d = F4::load(bstep + i);
+                float px1 = x1, px2 = x2;
+                for (int k = 0; k < n; ++k) {
+                    const F4 y = bb * F4::set(white[k] - px2) - p1 * s1 - p2 * s2;
+                    px2 = px1; px1 = white[k]; s2 = s1; s1 = y; e = e + d;
+                    const F4 o = y * e;
+                    (F4::load(acc[0][k]) + o).store(acc[0][k]);
+                    (F4::load(acc[1][k]) + o).store(acc[1][k]);
+                }
+                s1.store(z1 + i); s2.store(z2 + i); e.store(bandAmp + i);
+            }
+            x2 = n > 1 ? white[n - 2] : x1; x1 = white[n - 1];
+        }
+
+        float peak = 0;
+        for (int k = 0; k < n; ++k) {
+            if (dying) fade = std::max(0.f, fade - fadeStep);
+            const float l = (acc[0][k][0] + acc[0][k][1] + acc[0][k][2] + acc[0][k][3]) * fade;
+            const float r = (acc[1][k][0] + acc[1][k][1] + acc[1][k][2] + acc[1][k][3]) * fade;
+            left[k] += l; right[k] += r;
+            peak = std::max(peak, std::fabs(l) + std::fabs(r));
+        }
+        level = std::max(peak, level * .9f);
+        t += n / sr;
+        if ((dying && fade <= 0) || (t > .1 && loud < 3e-5f) || t > 60) active = false;
+    }
+
+private:
+    using Source = SpecNote;
+    const SpecPatch* patch = nullptr;
+    const SpecNote *a = nullptr, *b = nullptr, *main = nullptr;
+    double sr = 48000, t = 0, base = 1;
+    float gain = 1, mix = 0, releaseGain = 1, fade = 1, fadeStep = 0, x1 = 0, x2 = 0;
+    int count = 0, groups = 0, bandGroups = 0;
+    uint32_t rng = 1;
+    float re[kMaxPartials], im[kMaxPartials], amp[kMaxPartials], pan[kMaxPartials], wobble[kMaxPartials], speed[kMaxPartials];
+    float z1[kBands], z2[kBands], bandAmp[kBands], nb0[kBands], na1[kBands], na2[kBands], norm[kBands];
+
+    float random() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (float)(rng / 2147483648.0 - 1.0); }
+
+    static float decode(float code) { return code < 1 ? 0.f : std::pow(10.f, (code * .5f - 120) / 20); }
+
+    // envelope value of one partial or band, blended between velocity layers (in dB) and frames
+    float value(const uint8_t* const Source::* table, int index, int f, float x) const {
+        if (table == &Source::amp && (index >= a->partials || index >= b->partials)) {
+            if (index >= main->partials) return 0;
+            const uint8_t* m = main->amp + index * kFrames + f;
+            return decode(m[0] * (1 - x) + m[1] * x);
+        }
+        const uint8_t* p = a->*table + index * kFrames + f;
+        const uint8_t* q = b->*table + index * kFrames + f;
+        const float u = p[0] * (1 - x) + p[1] * x, v = q[0] * (1 - x) + q[1] * x;
+        return decode(u + (v - u) * mix);
+    }
+};
+} // namespace fmvst
