@@ -42,18 +42,20 @@ inline const Drum& gmDrum(int note) {
 
 class DrumVoice {
 public:
-    bool active = false;
+    bool active = false, dying = false;
+    float level = 0;
     int note = 0;
     uint64_t age = 0;
 
     void prepare(double rate) { sr = rate; active = false; }
     void start(int n, int velocity, uint64_t stamp) {
-        note = n; age = stamp; active = true; choke = 1; choking = false;
+        note = n; age = stamp; active = true; choke = 1; choking = dying = false; level = 1;
         t = ph = mph = low = band = 0;
         vel = std::pow(velocity / 127.0, 1.5);
         rng.seed((uint32_t)stamp);
     }
     void stop() { choking = true; }
+    void kill() { dying = choking = true; }
 
     float render() {
         const Drum& d = gmDrum(note);
@@ -70,7 +72,9 @@ public:
         if (choking) choke *= std::exp(-1.0 / (.008 * sr));
         t += 1.0 / sr;
         if (std::max(envT, envN) < 1e-3 || choke < 1e-3) active = false;
-        return (float)((tone + noise) * vel * choke * .3);
+        const float out = (float)((tone + noise) * vel * choke * .3);
+        level = std::max(std::fabs(out), level * .999f);
+        return out;
     }
 
 private:

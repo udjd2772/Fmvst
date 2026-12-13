@@ -16,6 +16,7 @@ enable_testing()
 add_executable(render_test tests/render_test.cpp src/bank/GmBank.cpp)
 add_test(NAME render_test COMMAND render_test)
 add_executable(piano_probe tests/piano_probe.cpp src/bank/GmBank.cpp)
+add_executable(level_bank tools/level_bank.cpp src/bank/GmBank.cpp)
 
 
 if(FMVST_BUILD_PLUGIN)

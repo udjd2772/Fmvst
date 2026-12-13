@@ -35,6 +35,14 @@ void FmvstProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
 }
 
 void FmvstProcessor::handle(const juce::MidiMessage& m) {
+    if (m.isSysEx()) {                                   // GM or GS reset
+        const auto* d = m.getSysExData();
+        const int size = m.getSysExDataSize();
+        const bool gm = size >= 4 && d[0] == 0x7e && d[2] == 0x09 && d[3] == 0x01;
+        const bool gs = size >= 8 && d[0] == 0x41 && d[2] == 0x42 && d[4] == 0x40 && d[5] == 0x00 && d[6] == 0x7f;
+        if (gm || gs) { synth.reset(); current = 0; }
+        return;
+    }
     const int ch = m.getChannel() - 1;
     if (ch < 0) return;
     if (m.isNoteOn()) synth.noteOn(ch, m.getNoteNumber(), m.getVelocity());

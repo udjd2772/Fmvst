@@ -14,7 +14,7 @@ int main(int argc, char** argv) {
     std::vector<float> l(SR * 8), r(SR * 8);
     for (int note : {24, 36, 48, 60, 63, 72, 84, 96})
         for (int vel : {30, 94, 126}) {
-            s->prepare(SR);
+            s->prepare(SR); s->reset();
             s->tone = {.5f, .5f, 0, 0};
             s->controller(0, 91, 0);
             s->noteOn(0, note, vel);
@@ -25,7 +25,7 @@ int main(int argc, char** argv) {
         }
     // demo phrase with the default voicing
     {
-        s->prepare(SR); s->tone = {};
+        s->prepare(SR); s->reset(); s->tone = {};
         std::vector<float> out;
         auto wait = [&](double sec) {
             const int n = (int)(sec * SR);
@@ -58,7 +58,39 @@ int main(int argc, char** argv) {
         std::printf("demo peak %.3f\n", peak);
     }
 
-    s->prepare(SR); s->tone = {};
+    // band demo: piano, finger bass, strings and drums together
+    {
+        s->prepare(SR); s->reset(); s->tone = {};
+        s->programChange(1, 33); s->programChange(2, 48);
+        std::vector<float> out;
+        auto wait = [&](double sec) {
+            const int n = (int)(sec * SR);
+            std::vector<float> a(n), b(n);
+            s->render(a.data(), b.data(), n);
+            for (int i = 0; i < n; ++i) { out.push_back(a[i]); out.push_back(b[i]); }
+        };
+        const int chords[4][4] = {{60, 64, 67, 71}, {57, 60, 64, 67}, {53, 57, 60, 64}, {55, 59, 62, 65}};
+        for (int bar = 0; bar < 8; ++bar) {
+            const int* c = chords[bar % 4];
+            for (int i = 0; i < 4; ++i) s->noteOn(2, c[i], 60);
+            for (int step = 0; step < 8; ++step) {
+                if (step % 2 == 0) { s->noteOn(1, c[0] - 24, 90); s->noteOn(9, step % 4 ? 38 : 36, 90); }
+                s->noteOn(9, 42, 55);
+                const int key = c[(step * 3) % 4] + 12;
+                s->noteOn(0, key, 80 + (step % 4 == 0) * 20);
+                if (step == 0) for (int i = 0; i < 4; ++i) s->noteOn(0, c[i], 72);
+                wait(.25);
+                s->noteOff(0, key); s->noteOff(1, c[0] - 24);
+            }
+            for (int i = 0; i < 4; ++i) { s->noteOff(2, c[i]); s->noteOff(0, c[i]); }
+        }
+        wait(3);
+        FILE* f = std::fopen((dir + "/band.f32").c_str(), "wb");
+        std::fwrite(out.data(), 4, out.size(), f);
+        std::fclose(f);
+    }
+
+    s->prepare(SR); s->reset(); s->tone = {};
     s->controller(0, 64, 127);
     for (int i = 0; i < 40; ++i) s->noteOn(0, 36 + i, 100);
     const auto t0 = std::chrono::steady_clock::now();

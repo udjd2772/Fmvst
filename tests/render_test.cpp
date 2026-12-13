@@ -1,11 +1,13 @@
 // Renders every GM program and drum note; fails on silence, NaN, or stuck voices.
 #include "../src/dsp/Synth.h"
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 using namespace fmvst;
 
 constexpr int SR = 48000;
+static void fresh(Synth& s, double rate) { s.prepare(rate); s.reset(); }
 static int failures = 0;
 
 static float render(Synth& s, double sec, std::vector<float>* out = nullptr) {
@@ -38,7 +40,7 @@ int main(int argc, char** argv) {
     std::vector<float>* rec = argc > 1 ? &demo : nullptr;
     float lo = 10, hi = 0;
     for (int p = 0; p < 128; ++p) {
-        synth->prepare(SR); synth->programChange(0, p); synth->noteOn(0, 60, 100);
+        fresh(*synth, SR); synth->programChange(0, p); synth->noteOn(0, 60, 100);
         const float peak = render(*synth, p == 119 ? 2.0 : 0.8, rec);
         lo = std::min(lo, peak); hi = std::max(hi, peak);
         if (peak < .01f) { ++failures; std::printf("silent: %d %s (%f)\n", p, gmPatch(p).name, peak); }
@@ -49,14 +51,43 @@ int main(int argc, char** argv) {
     }
     std::printf("melodic peak range %.3f .. %.3f\n", lo, hi);
     for (int n = 35; n <= 81; ++n) {
-        synth->prepare(SR); synth->noteOn(9, n, 100);
+        fresh(*synth, SR); synth->noteOn(9, n, 100);
         const float peak = render(*synth, .3, rec);
         if (peak < .01f) { ++failures; std::printf("silent drum %d (%f)\n", n, peak); }
+    }
+    // every piano key must sing: still audible 300 ms after the strike
+    for (int n = 0; n < 128; ++n) {
+        fresh(*synth, SR); synth->controller(0, 91, 0); synth->tone.resonance = synth->tone.space = 0;
+        synth->noteOn(0, n, 100); render(*synth, .3);
+        const float later = render(*synth, .05);
+        if (later < .002f) { ++failures; std::printf("piano key %d has no tone (%f)\n", n, later); }
+        synth->tone = {};
+    }
+    // 256 voice polyphony under load, in host sized blocks
+    {
+        fresh(*synth, SR); synth->controller(0, 64, 127);
+        std::vector<float> l(128), r(128);
+        double total = 0, worst = 0; int most = 0; float peak = 0, step = 0, last = 0;
+        for (int block = 0; block < 1500; ++block) {
+            const auto t0 = std::chrono::steady_clock::now();
+            if (block % 8 == 0)
+                for (int i = 0; i < 6; ++i) {
+                    const int ch = i % 3; synth->programChange(ch, ch == 0 ? 0 : ch == 1 ? 48 : 4);
+                    synth->noteOn(ch, 30 + (block / 8 * 7 + i * 11) % 66, 90);
+                }
+            synth->render(l.data(), r.data(), 128);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            total += ms; worst = std::max(worst, ms); most = std::max(most, synth->activeVoices());
+            for (float v : l) { if (!std::isfinite(v)) ++failures; peak = std::max(peak, std::fabs(v)); step = std::max(step, std::fabs(v - last)); last = v; }
+        }
+        std::printf("stress: %d voices, block avg %.3f ms, worst %.3f ms (budget 2.667), peak %.2f, max step %.2f\n",
+                    most, total / 1500, worst, peak, step);
+        if (most > Synth::kPolyphony || peak > 1.0f) { ++failures; std::puts("polyphony or level limit broken"); }
     }
     // piano: dampers, sustain pedal, sympathetic ring
     {
         auto level = [&](bool pedal) {
-            synth->prepare(SR); synth->controller(0, 91, 0); synth->tone.space = 0;
+            fresh(*synth, SR); synth->controller(0, 91, 0); synth->tone.space = 0;
             if (pedal) synth->controller(0, 64, 127);
             synth->noteOn(0, 60, 100); render(*synth, .5); synth->noteOff(0, 60); render(*synth, 1.0);
             return render(*synth, .2);
@@ -71,7 +102,7 @@ int main(int argc, char** argv) {
     // extremes: every program at the lowest and highest notes, two sample rates
     for (double rate : {44100.0, 96000.0})
         for (int p = 0; p < 128; ++p) {
-            synth->prepare(rate); synth->programChange(0, p); synth->pitchWheel(0, 16383);
+            fresh(*synth, rate); synth->programChange(0, p); synth->pitchWheel(0, 16383);
             synth->noteOn(0, 0, 127); synth->noteOn(0, 127, 127); render(*synth, .05);
         }
     if (rec) writeWav(argv[1], demo);

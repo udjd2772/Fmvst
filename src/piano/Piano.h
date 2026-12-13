@@ -1,6 +1,8 @@
-// Dedicated grand piano (GM program 1): measured partials, hammer noise, dampers, sympathetic resonance.
+// Dedicated grand piano (GM program 1): measured partials on three strings per key,
+// hammer noise, soundboard body, dampers and sympathetic resonance. Block based.
 #pragma once
 #include "PianoData.h"
+#include "../dsp/Simd.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -8,26 +10,29 @@
 
 namespace fmvst {
 struct PianoTone {                       // all 0..1
-    float brightness = .5f, warmth = .6f, resonance = .5f, space = .5f;
+    float brightness = .5f, warmth = .65f, resonance = .5f, space = .45f;
 };
 
 class PianoVoice {
 public:
-    static constexpr int kOsc = pianodata::kPartials * 3;
-    bool active = false, held = false, sustained = false;
+    static constexpr int kOsc = pianodata::kPartials * 3, kBody = 8;
+    bool active = false, held = false, sustained = false, dying = false;
     int channel = 0, note = 0;
     uint64_t age = 0;
+    float level = 0;                     // recent peak, used for voice stealing
 
     void prepare(double rate) { sr = rate; active = false; }
+    int oscillators() const { return used; }
 
     void start(int ch, int n, int velocity, const PianoTone& tone, uint64_t stamp) {
         using namespace pianodata;
-        channel = ch; note = n; age = stamp; active = held = true; sustained = false;
-        damping = false; t = 0; count = 0; rng = (uint32_t)stamp * 2654435761u | 1u;
+        channel = ch; note = n; age = stamp; active = held = true; sustained = dying = false;
+        damping = false; t = 0; count = 0; level = 1; fade = 1; rng = (uint32_t)stamp * 2654435761u | 1u;
 
+        const int key = std::clamp(n, 21, 108);   // outside the keyboard: transpose the end keys
         int k0 = 0;
-        while (k0 < kKeys - 2 && n >= kMidi[k0 + 1]) ++k0;
-        const float kx = std::clamp((n - kMidi[k0]) / float(kMidi[k0 + 1] - kMidi[k0]), 0.f, 1.f);
+        while (k0 < kKeys - 2 && key >= kMidi[k0 + 1]) ++k0;
+        const float kx = std::clamp((key - kMidi[k0]) / float(kMidi[k0 + 1] - kMidi[k0]), 0.f, 1.f);
         int v0 = 0;
         while (v0 < kLayers - 2 && velocity >= kVelocity[v0 + 1]) ++v0;
         const float vx = std::clamp((velocity - kVelocity[v0]) / (kVelocity[v0 + 1] - kVelocity[v0]), 0.f, 1.f);
@@ -37,9 +42,13 @@ public:
         const float w[4] = {(1 - kx) * (1 - vx), kx * (1 - vx), (1 - kx) * vx, kx * vx};
         float cents = 0, logB = 0;
         for (int i = 0; i < 4; ++i) { cents += w[i] * src[i]->cents; logB += w[i] * std::log(src[i]->inharmonicity); }
-        const double B = std::exp(logB);
-        const double f0 = 440.0 * std::pow(2.0, (n - 69) / 12.0 + std::clamp(cents * .6f, -25.f, 25.f) / 1200.0);
+        // real treble strings are stiff, but the fit overestimates it there
+        const double B = std::min<double>(std::exp(logB), .00012 * std::pow(2.0, std::max(0, key - 40) / 13.0));
+        const double f0 = 440.0 * std::pow(2.0, (n - 69) / 12.0 + std::clamp(cents * .4f, -14.f, 14.f) / 1200.0)
+                          / std::sqrt(1 + B);     // keeps the first partial in tune
 
+        const float treble = std::clamp((n - 72) / 36.f, 0.f, 1.f);
+        float loudest = 0, tonalPower = 0;
         for (int h = 1; h <= kPartials; ++h) {
             const double f = h * f0 * std::sqrt(1 + B * h * h);
             if (f > std::min(16000.0, sr * .45)) break;
@@ -52,86 +61,139 @@ public:
                 lt1 += w[i] * std::log(p.t1); lt2 += w[i] * std::log(p.t2);
                 beat += w[i] * p.beat; bal += w[i] * p.balance;
             }
-            if (sum < .05f) continue;
-            // neighbours that lack this partial pull its level down instead of muting it
-            const float presence = std::min(1.f, sum) * gainFor((float)f, tone) * soft;
-            const float a1 = std::exp(la1 / sum) * presence, a2 = std::exp(la2 / sum) * presence;
-            const float t1 = std::exp(lt1 / sum);
-            // calibrated against the recordings: weak high partials must not ring forever
-            const float t2 = std::min(.75f * std::exp(lt2 / sum), 25.f / (1 + (float)f / 800));
-            beat = std::min(beat / sum, h == 1 ? 1.2f : 2.5f);
-            bal = std::clamp(bal / sum, -.7f, .7f);
-            if (a1 + a2 < 2e-5f) continue;
-            // prompt and after-sound stay in phase so the fitted decay is reproduced exactly;
-            // a small detuned third string adds the beating and stereo shimmer
-            add((float)f, a1, t1, bal, 0.f);
-            add((float)f, a2, t2, bal, 0.f);
-            add((float)(f + beat), .3f * a2 + .08f * a1, t2, -bal - (h & 1 ? .25f : -.25f), 1.5707963f);
+            float a1, a2, t1, t2;
+            if (sum >= .05f) {
+                const float presence = std::min(1.f, sum) * gainFor((float)f, tone) * soft;
+                a1 = std::exp(la1 / sum) * presence; a2 = std::exp(la2 / sum) * presence;
+                t1 = std::exp(lt1 / sum); t2 = std::min(.7f * std::exp(lt2 / sum), 28.f / (1 + (float)f / 800));
+                beat = beat / sum; bal = std::clamp(bal / sum, -.6f, .6f);
+            } else if (h == 1) {                  // every key must have a tone
+                a1 = .03f * soft; a2 = .015f * soft; t1 = .2f; t2 = 1.f; beat = .5f; bal = 0;
+            } else continue;
+            if (h <= 3) {                          // singing top octaves instead of a click
+                t1 = std::max(t1, .12f);
+                t2 = std::max(t2, (1.6f - 1.1f * treble) / h);
+                if (h == 1) a2 = std::max(a2, a1 * (.25f + .35f * treble));
+            }
+            if (h == 1 && treble > 0) {            // keep the top keys pitched, not percussive
+                a1 = std::max(a1, .06f * treble * soft);
+                a2 = std::max(a2, .03f * treble * soft);
+            }
+            loudest = std::max(loudest, a1 + a2);
+            if (h > 3 && a1 + a2 < loudest * 6e-4f) continue;
+            tonalPower += .5f * (a1 + a2) * (a1 + a2);
+
+            // unison: strings a few tenths of a cent apart make one thick, moving tone
+            const float spread = (float)std::min(f * .00045 * (1 + .6 * random()), 2.2);
+            const float detune = std::clamp(.5f * std::min(beat, 2.f) + .5f * spread, .08f, 2.2f);
+            const float phase = 1.3f * random();   // hammer dispersion: no buzzy phase alignment
+            add((float)f - .3f * detune, .95f * a1, t1, bal, phase);
+            add((float)f + .2f * detune, .9f * a2, t2, .4f * bal + (h & 1 ? .12f : -.12f), phase);
+            if (h <= 48) add((float)f - .8f * detune, .38f * a2 + .1f * a1, t2 * .8f, -bal - (h & 1 ? .2f : -.2f), phase + 1.2f * random());
         }
         for (int i = count; i < kOsc; ++i) re[i] = im[i] = cr[i] = ci[i] = gl[i] = gr[i] = 0;
-        used = (count + 7) & ~7;
+        used = (count + 3) & ~3;
 
-        // hammer and key noise, one bandpass per measured band
+        // hammer noise, one bandpass per measured band, never louder than the string tone
+        float noisePower = 0;
+        std::array<float, kNoiseBands> levels {};
         for (int b = 0; b < kNoiseBands; ++b) {
-            float level = 0;
-            for (int i = 0; i < 4; ++i) level += w[i] * src[i]->noise[b];
+            for (int i = 0; i < 4; ++i) levels[b] += w[i] * src[i]->noise[b];
+            levels[b] *= soft * gainFor(std::sqrt(kNoiseHz[b] * kNoiseHz[b + 1]), tone) * (b < 4 ? .8f : .4f);
+            noisePower += levels[b] * levels[b];
+        }
+        const float limit = std::min(1.f, .18f * std::sqrt(tonalPower / (noisePower + 1e-12f)));
+        for (int b = 0; b < kNoiseBands; ++b) {
             const double lo = kNoiseHz[b], hi = std::min<double>(kNoiseHz[b + 1], sr * .45);
             const double fc = std::sqrt(lo * hi), q = fc / (hi - lo);
             const double om = 6.283185307179586 * fc / sr, alpha = std::sin(om) / (2 * q), a0 = 1 + alpha;
             Band& z = band[b];
             z.b0 = float(alpha / a0); z.a1 = float(-2 * std::cos(om) / a0); z.a2 = float((1 - alpha) / a0);
             z.x1 = z.x2 = z.y1 = z.y2 = 0;
-            const double expected = std::sqrt(2 * (hi - lo) / sr / 3.0);
-            const double tau = b < 3 ? .030 : b < 5 ? .014 : .007;
-            const double window = std::sqrt(tau / .06 * (1 - std::exp(-.06 / tau)));   // levels are 30 ms RMS
-            z.env = float((b < 4 ? .9f : .6f) * level * soft / (std::max(.02, expected) * window) * gainFor((float)fc, tone));
+            const double tau = b < 3 ? .028 : b < 5 ? .011 : .004;
+            const double window = std::sqrt(tau / .06 * (1 - std::exp(-.06 / tau)));
+            z.env = float(levels[b] * limit / (std::max(.02, std::sqrt(2 * (hi - lo) / sr / 3.0)) * window));
             z.decay = float(std::exp(-1.0 / (tau * sr)));
         }
+
+        // soundboard and rim: low modes that the hammer blow excites, giving the bass its wood
+        static const float modeHz[kBody] = {57, 92, 128, 171, 226, 297, 385, 510};
+        const float blow = std::sqrt(tonalPower) * (.10f + .10f * tone.warmth) * (1 - .75f * treble);
+        for (int m = 0; m < kBody; ++m) {
+            const double om = 6.283185307179586 * modeHz[m] * (1 + .03 * random()) / sr;
+            const double r = std::exp(-1.0 / ((.16 - .012 * m) * sr));
+            bre[m] = blow * (1 - .07f * m); bim[m] = 0;
+            bcr[m] = float(r * std::cos(om)); bci[m] = float(r * std::sin(om));
+        }
         attack = 0;
-        attackStep = float(1.0 / ((.004 - .0032 * velocity / 127.0) * sr));
+        attackStep = float(1.0 / ((.0035 - .0025 * velocity / 127.0) * sr));
     }
 
     void release() { held = false; }
+    void retrigger() { held = sustained = false; damp(.3); }   // same key struck again
+    void kill() { if (!dying) { dying = true; fadeStep = float(1.0 / (.006 * sr)); } }
 
-    // Fast fade used when the same key is struck again.
-    void retrigger() { held = sustained = false; damp(.25); }
-
-    void render(float& left, float& right) {
-        if (!held && !sustained && !damping && note < 90) damp(damperSeconds());   // top strings have no damper
-        float l = 0, r = 0;
-        for (int i = 0; i < used; ++i) {
-            const float x = re[i] * cr[i] - im[i] * ci[i], y = re[i] * ci[i] + im[i] * cr[i];
-            re[i] = x; im[i] = y;
-            l += y * gl[i]; r += y * gr[i];
-        }
-        if (t < .12 * sr) {
-            const float n = random();
-            float s = 0;
-            for (auto& z : band) {
-                const float y = z.b0 * (n - z.x2) - z.a1 * z.y1 - z.a2 * z.y2;
-                z.x2 = z.x1; z.x1 = n; z.y2 = z.y1; z.y1 = y;
-                s += y * z.env; z.env *= z.decay;
+    // Adds up to kChunk samples into left/right.
+    void render(float* left, float* right, int n) {
+        if (!held && !sustained && !damping && note < 90) damp(damperSeconds());
+        float acc[2][kChunk][4] = {};
+        for (int i = 0; i < used; i += 4) {
+            F4 x = F4::load(&re[i]), y = F4::load(&im[i]);
+            const F4 c = F4::load(&cr[i]), s = F4::load(&ci[i]), l = F4::load(&gl[i]), r = F4::load(&gr[i]);
+            for (int k = 0; k < n; ++k) {
+                const F4 nx = x * c - y * s;
+                y = x * s + y * c; x = nx;
+                (F4::load(acc[0][k]) + y * l).store(acc[0][k]);
+                (F4::load(acc[1][k]) + y * r).store(acc[1][k]);
             }
-            l += s; r += s;
+            x.store(&re[i]); y.store(&im[i]);
         }
-        attack = std::min(1.f, attack + attackStep);
-        left = l * attack; right = r * attack;
-        if ((++t & 2047) == 0) {
-            float energy = 0;
-            for (int i = 0; i < used; ++i) energy += (re[i] * re[i] + im[i] * im[i]) * gl[i] * gl[i];
-            if (energy < 2e-10f) active = false;
+        const bool hammer = t < .12 * sr;
+        float peak = 0;
+        for (int k = 0; k < n; ++k) {
+            float l = acc[0][k][0] + acc[0][k][1] + acc[0][k][2] + acc[0][k][3];
+            float r = acc[1][k][0] + acc[1][k][1] + acc[1][k][2] + acc[1][k][3];
+            if (t < sr) {
+                float body = 0;
+                for (int m = 0; m < kBody; ++m) {
+                    const float nx = bre[m] * bcr[m] - bim[m] * bci[m];
+                    bim[m] = bre[m] * bci[m] + bim[m] * bcr[m]; bre[m] = nx;
+                    body += bim[m];
+                }
+                l += body; r += body;
+            }
+            if (hammer) {
+                const float noise = random();
+                float s = 0;
+                for (auto& z : band) {
+                    const float y = z.b0 * (noise - z.x2) - z.a1 * z.y1 - z.a2 * z.y2;
+                    z.x2 = z.x1; z.x1 = noise; z.y2 = z.y1; z.y1 = y;
+                    s += y * z.env; z.env *= z.decay;
+                }
+                l += s; r += s;
+            }
+            attack = std::min(1.f, attack + attackStep);
+            if (dying) fade = std::max(0.f, fade - fadeStep);
+            l *= attack * fade; r *= attack * fade;
+            left[k] += l; right[k] += r;
+            peak = std::max(peak, std::fabs(l) + std::fabs(r));
+            ++t;
         }
+        level = std::max(peak, level * .9f);
+        if ((dying && fade <= 0) || (t > sr / 4 && level < 6e-5f)) active = false;
+        else if (++blocks >= 24) { blocks = 0; compact(); }
     }
 
 private:
     struct Band { float b0, a1, a2, x1, x2, y1, y2, env, decay; };
     std::array<float, kOsc> re {}, im {}, cr {}, ci {}, gl {}, gr {};
+    std::array<float, kBody> bre {}, bim {}, bcr {}, bci {};
     std::array<Band, pianodata::kNoiseBands> band {};
     double sr = 48000;
     long t = 0;
-    int count = 0, used = 0;
+    int count = 0, used = 0, blocks = 0;
     uint32_t rng = 1;
-    float attack = 0, attackStep = 1;
+    float attack = 0, attackStep = 1, fade = 1, fadeStep = 0;
     bool damping = false;
 
     float random() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (float)(rng / 2147483648.0 - 1.0); }
@@ -141,27 +203,40 @@ private:
         const double om = 6.283185307179586 * hz / sr, r = std::exp(-1.0 / (tau * sr));
         cr[i] = float(r * std::cos(om)); ci[i] = float(r * std::sin(om));
         re[i] = amp * std::cos(phase); im[i] = amp * std::sin(phase);
+        bal = std::clamp(bal, -.8f, .8f);
         gl[i] = 1 - bal; gr[i] = 1 + bal;
     }
 
-    double damperSeconds() const { return std::clamp(.55 - (note - 21) * .0062, .13, .55); }   // T60
+    // Drop oscillators that have decayed below audibility, so long notes get cheaper.
+    void compact() {
+        int w = 0;
+        for (int i = 0; i < count; ++i) {
+            if ((re[i] * re[i] + im[i] * im[i]) < 4e-11f) continue;
+            re[w] = re[i]; im[w] = im[i]; cr[w] = cr[i]; ci[w] = ci[i]; gl[w] = gl[i]; gr[w] = gr[i]; ++w;
+        }
+        count = w;
+        for (int i = count; i < used; ++i) re[i] = im[i] = cr[i] = ci[i] = gl[i] = gr[i] = 0;
+        used = (count + 3) & ~3;
+    }
+
+    double damperSeconds() const { return std::clamp(.6 - (note - 21) * .0065, .14, .6); }   // T60
 
     void damp(double t60) {
         damping = true;
-        for (int i = 0; i < used; ++i) {
-            const double speed = 1 + (i / 3) * .06;      // upper partials stop first
-            const float g = float(std::exp(-6.9 * speed / (t60 * sr)));
-            cr[i] *= g; ci[i] *= g;
+        const float g = float(std::exp(-6.9 / (t60 * sr))), high = float(std::exp(-6.9 * 2.5 / (t60 * sr)));
+        for (int i = 0; i < count; ++i) {
+            const float k = i < 36 ? g : high;          // upper partials stop first
+            cr[i] *= k; ci[i] *= k;
         }
     }
 
-    // Voicing: warm low mids, clear "bell" region, gentle top.
+    // Voicing: full low mids, a clear "bell" region, gentle top.
     static float gainFor(float hz, const PianoTone& tone) {
         auto bump = [hz](float centre, float octaves) { const float x = std::log2(hz / centre) / octaves; return std::exp(-x * x); };
-        float db = (tone.warmth - .5f) * 8 * bump(250, 1.3f)
-                 + (1.5f + (tone.brightness - .5f) * 8) * bump(2800, 1.1f)
-                 + (tone.brightness - .5f) * 10 * std::clamp(std::log2(hz / 2000) / 3, 0.f, 1.f)
-                 - (tone.warmth - .5f) * 6 * std::clamp(std::log2(hz / 5000) / 1.5f, 0.f, 1.f);
+        const float db = (1.5f + (tone.warmth - .5f) * 8) * bump(200, 1.6f)
+                       + (1.f + (tone.brightness - .5f) * 8) * bump(2800, 1.1f)
+                       + (tone.brightness - .5f) * 10 * std::clamp(std::log2(hz / 2000) / 3, 0.f, 1.f)
+                       - (1.f + (tone.warmth - .5f) * 6) * std::clamp(std::log2(hz / 5000) / 1.5f, 0.f, 1.f);
         return std::pow(10.f, db / 20);
     }
 };
@@ -169,18 +244,16 @@ private:
 // Strings that are free to vibrate (pedal down, key held, or top octave) ring along.
 class Sympathetic {
 public:
-    static constexpr int kStrings = 64, kLowest = 36;
+    static constexpr int kStrings = 64, kLowest = 33;
 
     void prepare(double rate) {
         sr = rate;
         for (int i = 0; i < kStrings; ++i) {
-            const double f = 440.0 * std::pow(2.0, (kLowest + i - 69) / 12.0);
-            om[i] = 6.283185307179586 * f / sr;
+            om[i] = 6.283185307179586 * 440.0 * std::pow(2.0, (kLowest + i - 69) / 12.0) / sr;
             re[i] = im[i] = 0; open[i] = false; set(i, false);
         }
     }
 
-    // damperUp(note) tells whether that string is free.
     template <class F> void update(F damperUp) {
         for (int i = 0; i < kStrings; ++i) {
             const int n = kLowest + i;
@@ -189,14 +262,26 @@ public:
         }
     }
 
-    void process(float in, float amount, float& left, float& right) {
-        float l = 0, r = 0;
-        for (int i = 0; i < kStrings; ++i) {
-            const float x = re[i] * cr[i] - im[i] * ci[i] + in * drive[i], y = re[i] * ci[i] + im[i] * cr[i];
-            re[i] = x; im[i] = y;
-            (i & 1 ? l : r) += y;
+    // Adds the ringing of the free strings to left/right, driven by their sum.
+    void process(float amount, float* left, float* right, int n) {
+        float in[kChunk], acc[2][kChunk][4] = {};
+        for (int k = 0; k < n; ++k) in[k] = .5f * (left[k] + right[k]);
+        for (int i = 0; i < kStrings; i += 4) {
+            F4 x = F4::load(&re[i]), y = F4::load(&im[i]);
+            const F4 c = F4::load(&cr[i]), s = F4::load(&ci[i]), d = F4::load(&drive[i]);
+            auto& out = acc[(i >> 2) & 1];
+            for (int k = 0; k < n; ++k) {
+                const F4 nx = x * c - y * s + F4::set(in[k]) * d;
+                y = x * s + y * c; x = nx;
+                (F4::load(out[k]) + y).store(out[k]);
+            }
+            x.store(&re[i]); y.store(&im[i]);
         }
-        left += (l + .35f * r) * amount; right += (r + .35f * l) * amount;
+        for (int k = 0; k < n; ++k) {
+            const float a = acc[0][k][0] + acc[0][k][1] + acc[0][k][2] + acc[0][k][3];
+            const float b = acc[1][k][0] + acc[1][k][1] + acc[1][k][2] + acc[1][k][3];
+            left[k] += (a + .35f * b) * amount; right[k] += (b + .35f * a) * amount;
+        }
     }
 
 private:

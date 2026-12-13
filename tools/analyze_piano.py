@@ -11,7 +11,7 @@ from concurrent.futures import ProcessPoolExecutor
 from scipy import signal, optimize
 
 SR = 48000
-NPART = 64
+NPART = 128
 NOISE_EDGES = [40, 120, 300, 700, 1500, 3000, 6000, 12000]
 NAMES = {'C': 0, 'D#': 3, 'F#': 6, 'A': 9}
 LAYERS = [4, 8, 12, 16]
@@ -41,7 +41,7 @@ def partial_freqs(mono, f_nom):
     ns, fs, ws = [], [], []
     for n in range(1, NPART + 1):
         pred = n * f0 * np.sqrt(1 + B * n * n)
-        if pred > 11000: break
+        if pred > 15000: break
         got = peak(spec, df, pred, min(0.3 * f0, 0.006 * pred + 2))
         if got is None: continue
         local = np.median(spec[int(max(1, (pred - f0/2)/df)):int((pred + f0/2)/df) + 1])
@@ -51,7 +51,7 @@ def partial_freqs(mono, f_nom):
             a = np.array(ns, float); y = (np.array(fs) / a) ** 2
             slope, icpt = np.polyfit(a*a, y, 1, w=np.array(ws))
             if icpt > 0:
-                f0 = np.sqrt(icpt); B = float(np.clip(slope / icpt, 1e-5, 0.02))
+                f0 = np.sqrt(icpt); B = float(np.clip(slope / icpt, 1e-5, 0.012))
     if abs(1200*np.log2(f0 / f_nom)) > 60: f0 = f_nom
     return f0, B, dict(zip(ns, fs))
 
@@ -102,7 +102,7 @@ def analyze(path, midi):
     rows = np.zeros((NPART, 6))   # a1, a2, T1, T2, beat, balance(-1 left .. +1 right)
     for n in range(1, NPART + 1):
         f = found.get(n, n * f0 * np.sqrt(1 + B*n*n))
-        if f > 12000: break
+        if f > 16000: break
         bw = min(0.45 * f0, 40)
         t, al = envelope(x[:, 0], f, bw); _, ar = envelope(x[:, 1], f, bw)
         a = np.sqrt((al**2 + ar**2) / 2)
@@ -121,7 +121,7 @@ def analyze(path, midi):
     keep = np.ones(len(fr))
     for n in range(1, NPART + 1):
         f = found.get(n, n * f0 * np.sqrt(1 + B*n*n))
-        keep[np.abs(fr - f) < min(18, .3*f0)] = 0
+        keep[np.abs(fr - f) < min(max(18, .006*f), .35*f0)] = 0
     res = np.fft.irfft(S * keep)[:len(seg)]
     noise = []
     for lo, hi in zip(NOISE_EDGES[:-1], NOISE_EDGES[1:]):
