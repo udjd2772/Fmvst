@@ -30,13 +30,13 @@ private:
 // Early reflections plus an 8-line feedback delay network with a damped tail.
 class Reverb {
 public:
-    void prepare(double rate) {
+    void prepare(double rate, double t60 = 2.4, double dampHz = 4500) {
         static const double ms[8] = {31.3, 37.1, 41.9, 47.3, 53.7, 59.9, 67.1, 73.3};
         for (int i = 0; i < 8; ++i) {
             line[i].set((int)(ms[i] * .001 * rate));
-            gain[i] = (float)std::pow(10.0, -3.0 * ms[i] * .001 / 2.4);   // T60 2.4 s
+            gain[i] = (float)std::pow(10.0, -3.0 * ms[i] * .001 / t60);
         }
-        damp = (float)(1 - std::exp(-6.283185307 * 4500 / rate));
+        damp = (float)(1 - std::exp(-6.283185307 * dampHz / rate));
         input.set((int)(.05 * rate));
         static const double early[2][4] = {{7.1, 13.7, 19.9, 29.3}, {9.3, 15.1, 23.3, 31.9}};
         for (int c = 0; c < 2; ++c) for (int k = 0; k < 4; ++k) tap[c][k] = (int)(early[c][k] * .001 * rate);

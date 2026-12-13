@@ -19,8 +19,8 @@ Layer nz(float lv,float ratio,float a,float d,float s,float r,float q){ return {
 
 const Patch kBank[128] = {
  // Piano
- {"Acoustic Grand",{str(.8f,1,7,.28f,.13f,.25f), str(.35f,1.0017f,6,.33f,.17f,.25f), fm(.12f,1,.001f,.5f,0,.1f,1,1.2f,.15f)},9000},
- {"Bright Acoustic",{str(.8f,1,6,.15f,.11f,.2f), str(.4f,1.0022f,5,.2f,.15f,.2f)},12000},
+ {"Concert Grand (dark)",{str(.8f,1,7,.28f,.13f,.25f), str(.35f,1.0017f,6,.33f,.17f,.25f), fm(.12f,1,.001f,.5f,0,.1f,1,1.2f,.15f)},9000},
+ {"Bright Grand",{str(.8f,1,6,.15f,.11f,.2f), str(.4f,1.0022f,5,.2f,.15f,.2f)},12000},
  {"Electric Grand",{str(.6f,1,6,.25f,.12f), fm(.4f,1,.002f,3,0,.3f,1,1.4f,.8f)},9000,0,.3f},
  {"Honky-tonk",{str(.6f,.996f,5,.25f,.13f), str(.6f,1.006f,5,.25f,.15f)},9000},
  {"E.Piano 1",{fm(.8f,1,.002f,3.5f,0,.3f,1,1.8f,1.2f), fm(.2f,1,.001f,.6f,0,.1f,14,.8f,.05f)},8000,0,.4f},

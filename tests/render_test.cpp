@@ -45,7 +45,7 @@ int main(int argc, char** argv) {
         lo = std::min(lo, peak); hi = std::max(hi, peak);
         if (peak < .01f) { ++failures; std::printf("silent: %d %s (%f)\n", p, gmPatch(p).name, peak); }
         synth->noteOff(0, 60); render(*synth, .5, rec);
-        render(*synth, 9);                       // reverb and releases finish
+        render(*synth, 11);                      // reverb and releases finish
         const float tail = render(*synth, .2);
         if (tail > .002f) { ++failures; std::printf("stuck: %d %s (%f)\n", p, gmPatch(p).name, tail); }
     }
@@ -56,8 +56,8 @@ int main(int argc, char** argv) {
         if (peak < .01f) { ++failures; std::printf("silent drum %d (%f)\n", n, peak); }
     }
     // every piano key must sing: still audible 300 ms after the strike
-    for (int n = 0; n < 128; ++n) {
-        fresh(*synth, SR); synth->controller(0, 91, 0); synth->tone.resonance = synth->tone.space = 0;
+    for (int program = 0; program < 2; ++program) for (int n = 0; n < 128; ++n) {
+        fresh(*synth, SR); synth->programChange(0, program); synth->controller(0, 91, 0); synth->tone.resonance = synth->tone.space = 0;
         synth->noteOn(0, n, 100); render(*synth, .3);
         const float later = render(*synth, .05);
         if (later < .002f) { ++failures; std::printf("piano key %d has no tone (%f)\n", n, later); }
@@ -93,7 +93,7 @@ int main(int argc, char** argv) {
             return render(*synth, .2);
         };
         const float damped = level(false), pedalled = level(true);
-        synth->controller(0, 64, 0); render(*synth, 6);
+        synth->controller(0, 64, 0); render(*synth, 11);
         const float after = render(*synth, .2);
         std::printf("piano after release %.5f, with pedal %.5f, pedal lifted %.5f\n", damped, pedalled, after);
         if (!(pedalled > damped * 5) || after > .002f) { ++failures; std::puts("piano pedal behaviour"); }

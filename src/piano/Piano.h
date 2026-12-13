@@ -1,4 +1,4 @@
-// Dedicated grand piano (GM program 1): measured partials on three strings per key,
+// Dedicated grand piano (GM program 1 "concert": dark and resonant, program 2 "bright"): measured partials on three strings per key,
 // hammer noise, soundboard body, dampers and sympathetic resonance. Block based.
 #pragma once
 #include "PianoData.h"
@@ -24,8 +24,9 @@ public:
     void prepare(double rate) { sr = rate; active = false; }
     int oscillators() const { return used; }
 
-    void start(int ch, int n, int velocity, const PianoTone& tone, uint64_t stamp) {
+    void start(int ch, int n, int velocity, const PianoTone& tone, uint64_t stamp, bool concertVoicing) {
         using namespace pianodata;
+        concert = concertVoicing;
         channel = ch; note = n; age = stamp; active = held = true; sustained = dying = false;
         damping = false; t = 0; count = 0; level = 1; fade = 1; rng = (uint32_t)stamp * 2654435761u | 1u;
 
@@ -63,9 +64,9 @@ public:
             }
             float a1, a2, t1, t2;
             if (sum >= .05f) {
-                const float presence = std::min(1.f, sum) * gainFor((float)f, tone) * soft;
+                const float presence = std::min(1.f, sum) * gainFor((float)f, tone, concert) * soft;
                 a1 = std::exp(la1 / sum) * presence; a2 = std::exp(la2 / sum) * presence;
-                t1 = std::exp(lt1 / sum); t2 = std::min(.7f * std::exp(lt2 / sum), 28.f / (1 + (float)f / 800));
+                t1 = std::exp(lt1 / sum); t2 = std::min((concert ? .85f : .7f) * std::exp(lt2 / sum), (concert ? 34.f : 28.f) / (1 + (float)f / 800));
                 beat = beat / sum; bal = std::clamp(bal / sum, -.6f, .6f);
             } else if (h == 1) {                  // every key must have a tone
                 a1 = .03f * soft; a2 = .015f * soft; t1 = .2f; t2 = 1.f; beat = .5f; bal = 0;
@@ -85,11 +86,16 @@ public:
 
             // unison: strings a few tenths of a cent apart make one thick, moving tone
             const float spread = (float)std::min(f * .00045 * (1 + .6 * random()), 2.2);
-            const float detune = std::clamp(.5f * std::min(beat, 2.f) + .5f * spread, .08f, 2.2f);
-            const float phase = 1.3f * random();   // hammer dispersion: no buzzy phase alignment
+            // concert: tight unisons keep the middle clean instead of shimmering like brushed wire
+            const float detune = concert ? std::clamp(.22f * std::min(beat, 1.2f) + .25f * spread, .04f, h <= 6 ? .55f : .3f)
+                                         : std::clamp(.5f * std::min(beat, 2.f) + .5f * spread, .08f, 2.2f);
+            const float phase = (concert ? .6f : 1.3f) * random();   // hammer dispersion: no buzzy phase alignment
+            if (concert) bal *= .6f;               // focused centre for clarity
             add((float)f - .3f * detune, .95f * a1, t1, bal, phase);
             add((float)f + .2f * detune, .9f * a2, t2, .4f * bal + (h & 1 ? .12f : -.12f), phase);
-            if (h <= 48) add((float)f - .8f * detune, .38f * a2 + .1f * a1, t2 * .8f, -bal - (h & 1 ? .2f : -.2f), phase + 1.2f * random());
+            if (h <= (concert ? 8 : 48))
+                add((float)f - .8f * detune, concert ? .2f * a2 : .38f * a2 + .1f * a1, t2 * .8f,
+                    -bal - (h & 1 ? .2f : -.2f), phase + (concert ? .5f : 1.2f) * random());
         }
         for (int i = count; i < kOsc; ++i) re[i] = im[i] = cr[i] = ci[i] = gl[i] = gr[i] = 0;
         used = (count + 3) & ~3;
@@ -99,10 +105,11 @@ public:
         std::array<float, kNoiseBands> levels {};
         for (int b = 0; b < kNoiseBands; ++b) {
             for (int i = 0; i < 4; ++i) levels[b] += w[i] * src[i]->noise[b];
-            levels[b] *= soft * gainFor(std::sqrt(kNoiseHz[b] * kNoiseHz[b + 1]), tone) * (b < 4 ? .8f : .4f);
+            levels[b] *= soft * gainFor(std::sqrt(kNoiseHz[b] * kNoiseHz[b + 1]), tone, concert)
+                         * (concert ? (b < 2 ? .8f : b < 4 ? .22f : .15f) : (b < 4 ? .8f : .4f));
             noisePower += levels[b] * levels[b];
         }
-        const float limit = std::min(1.f, .18f * std::sqrt(tonalPower / (noisePower + 1e-12f)));
+        const float limit = std::min(1.f, (concert ? .12f : .18f) * std::sqrt(tonalPower / (noisePower + 1e-12f)));
         for (int b = 0; b < kNoiseBands; ++b) {
             const double lo = kNoiseHz[b], hi = std::min<double>(kNoiseHz[b + 1], sr * .45);
             const double fc = std::sqrt(lo * hi), q = fc / (hi - lo);
@@ -118,15 +125,15 @@ public:
 
         // soundboard and rim: low modes that the hammer blow excites, giving the bass its wood
         static const float modeHz[kBody] = {57, 92, 128, 171, 226, 297, 385, 510};
-        const float blow = std::sqrt(tonalPower) * (.10f + .10f * tone.warmth) * (1 - .75f * treble);
+        const float blow = std::sqrt(tonalPower) * (.10f + .10f * tone.warmth) * (1 - .75f * treble) * (concert ? 1.5f : 1.f);
         for (int m = 0; m < kBody; ++m) {
             const double om = 6.283185307179586 * modeHz[m] * (1 + .03 * random()) / sr;
-            const double r = std::exp(-1.0 / ((.16 - .012 * m) * sr));
+            const double r = std::exp(-1.0 / ((.16 - .012 * m) * (concert ? 1.6 : 1.0) * sr));
             bre[m] = blow * (1 - .07f * m); bim[m] = 0;
             bcr[m] = float(r * std::cos(om)); bci[m] = float(r * std::sin(om));
         }
         attack = 0;
-        attackStep = float(1.0 / ((.0035 - .0025 * velocity / 127.0) * sr));
+        attackStep = float(1.0 / (((concert ? .0045 : .0035) - .0025 * velocity / 127.0) * sr));
     }
 
     void release() { held = false; }
@@ -195,6 +202,9 @@ private:
     uint32_t rng = 1;
     float attack = 0, attackStep = 1, fade = 1, fadeStep = 0;
     bool damping = false;
+public:
+    bool concert = true;
+private:
 
     float random() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (float)(rng / 2147483648.0 - 1.0); }
 
@@ -219,7 +229,7 @@ private:
         used = (count + 3) & ~3;
     }
 
-    double damperSeconds() const { return std::clamp(.6 - (note - 21) * .0065, .14, .6); }   // T60
+    double damperSeconds() const { return std::clamp(.6 - (note - 21) * .0065, .14, .6) * (concert ? 1.6 : 1.0); }   // T60
 
     void damp(double t60) {
         damping = true;
@@ -230,9 +240,17 @@ private:
         }
     }
 
-    // Voicing: full low mids, a clear "bell" region, gentle top.
-    static float gainFor(float hz, const PianoTone& tone) {
+    // Voicing. Concert: heavy bass, clean middle, dark top. Bright: a clear "bell" region.
+    static float gainFor(float hz, const PianoTone& tone, bool concert) {
         auto bump = [hz](float centre, float octaves) { const float x = std::log2(hz / centre) / octaves; return std::exp(-x * x); };
+        if (concert) {
+            const float above = std::max(0.f, std::log2(hz / 1100));
+            const float db = (3.5f + (tone.warmth - .5f) * 8) * bump(150, 1.5f)
+                           + 1.f * bump(700, .8f)                       // keeps the note defined
+                           - 2.f * bump(2600, .9f)                      // the wiry region
+                           - std::min(18.f, (3.5f - (tone.brightness - .5f) * 7) * above);
+            return std::pow(10.f, db / 20);
+        }
         const float db = (1.5f + (tone.warmth - .5f) * 8) * bump(200, 1.6f)
                        + (1.f + (tone.brightness - .5f) * 8) * bump(2800, 1.1f)
                        + (tone.brightness - .5f) * 10 * std::clamp(std::log2(hz / 2000) / 3, 0.f, 1.f)
@@ -246,8 +264,8 @@ class Sympathetic {
 public:
     static constexpr int kStrings = 64, kLowest = 33;
 
-    void prepare(double rate) {
-        sr = rate;
+    void prepare(double rate, double sustainScale = 1.0) {
+        sr = rate; scale = sustainScale;
         for (int i = 0; i < kStrings; ++i) {
             om[i] = 6.283185307179586 * 440.0 * std::pow(2.0, (kLowest + i - 69) / 12.0) / sr;
             re[i] = im[i] = 0; open[i] = false; set(i, false);
@@ -286,7 +304,7 @@ public:
 
 private:
     void set(int i, bool up) {
-        const double t60 = up ? 5.0 - 3.5 * i / kStrings : .09;
+        const double t60 = up ? (5.0 - 3.5 * i / kStrings) * scale : .09;
         const double rad = std::exp(-6.9 / (t60 * sr));
         open[i] = up;
         cr[i] = float(rad * std::cos(om[i])); ci[i] = float(rad * std::sin(om[i]));
@@ -296,6 +314,6 @@ private:
     std::array<float, kStrings> re {}, im {}, cr {}, ci {}, drive {};
     std::array<double, kStrings> om {};
     std::array<bool, kStrings> open {};
-    double sr = 48000;
+    double sr = 48000, scale = 1;
 };
 } // namespace fmvst

@@ -21,8 +21,9 @@ public:
         for (auto& v : voices) v.prepare(rate);
         for (auto& v : piano) v.prepare(rate);
         for (auto& d : drums) d.prepare(rate);
-        sympathetic.prepare(rate);
+        prepareSympathetic();
         chorus.prepare(rate); reverb.prepare(rate);
+        hall.prepare(rate, 4.2, 3200);             // long, dark tail for the concert piano
         limit = 0; tick = 0;
         release = (float)std::exp(-1.0 / (.12 * rate));
     }
@@ -41,10 +42,10 @@ public:
                 for (auto& d : drums) if (d.active && d.note == 46) d.stop();
             makeRoom();
             slot(drums).start(note, velocity, stamp);
-        } else if (parts[ch].program == 0) {
+        } else if (parts[ch].program <= 1) {
             for (auto& v : piano) if (v.active && v.channel == ch && v.note == note) v.retrigger();
             makeRoom();
-            slot(piano).start(ch, note, velocity, tone, stamp);
+            slot(piano).start(ch, note, velocity, tone, stamp, parts[ch].program == 0);
         } else {
             for (auto& v : voices) if (v.active && v.channel == ch && v.note == note) { v.held = v.sustained = false; }
             makeRoom();
@@ -98,7 +99,7 @@ public:
             else {
                 for (auto& v : voices) if (v.channel == ch) v.kill();
                 for (auto& v : piano) if (v.channel == ch) v.kill();
-                sympathetic.prepare(rate);
+                prepareSympathetic();
             }
             break;
         case 121: p.mod = 0; p.expression = 1; p.wheel = 0; p.rpnMsb = p.rpnLsb = 127; updateBend(ch); controller(ch, 64, 0); break;
@@ -127,7 +128,7 @@ private:
     };
 
     void chunk(float* left, float* right, int n) {
-        float l[kChunk] = {}, r[kChunk] = {}, cs[kChunk] = {}, rs[kChunk] = {}, pl[kChunk] = {}, pr[kChunk] = {}, mono[kChunk];
+        float l[kChunk] = {}, r[kChunk] = {}, cs[kChunk] = {}, rs[kChunk] = {}, mono[kChunk];
         float gainL[16], gainR[16];
         for (int ch = 0; ch < 16; ++ch) {
             const auto& p = parts[ch];
@@ -156,20 +157,25 @@ private:
         }
 
         if (tick++ % 4 == 0) updateDampers();
-        float send = 0;
+        // two piano buses: 0 concert, 1 bright, each with its own strings and room send
+        float pl[2][kChunk] = {}, pr[2][kChunk] = {}, send[2] = {0, 0}, hs[kChunk] = {};
         for (auto& v : piano) if (v.active) {
             float a[kChunk] = {}, b[kChunk] = {};
             v.render(a, b, n);
             const auto& p = parts[v.channel];
+            const int bus = v.concert ? 0 : 1;
             const float g = p.volume * p.volume * p.expression * p.expression * .55f;
             const float gl = g * std::min(1.f, 2 - 2 * p.pan), gr = g * std::min(1.f, 2 * p.pan);
-            for (int k = 0; k < n; ++k) { pl[k] += a[k] * gl; pr[k] += b[k] * gr; }
-            send = std::max(send, p.reverb);
+            for (int k = 0; k < n; ++k) { pl[bus][k] += a[k] * gl; pr[bus][k] += b[k] * gr; }
+            send[bus] = std::max(send[bus], p.reverb);
         }
-        sympathetic.process(tone.resonance * 1.6f, pl, pr, n);
+        sympathetic[0].process(tone.resonance * 3.6f, pl[0], pr[0], n);
+        sympathetic[1].process(tone.resonance * 1.6f, pl[1], pr[1], n);
         for (int k = 0; k < n; ++k) {
-            l[k] += pl[k]; r[k] += pr[k];
-            rs[k] += (pl[k] + pr[k]) * .5f * (.05f + .5f * tone.space + send);
+            l[k] += pl[0][k] + pl[1][k]; r[k] += pr[0][k] + pr[1][k];
+            hs[k] = (pl[0][k] + pr[0][k]) * .5f * (.2f + .75f * tone.space + send[0]);
+            rs[k] += (pl[1][k] + pr[1][k]) * .5f * (.05f + .5f * tone.space + send[1]);
+            hall.process(hs[k], l[k], r[k]);
             chorus.process(cs[k], l[k], r[k]);
             reverb.process(rs[k], l[k], r[k]);
             // peak limiter: loud passages are turned down instead of being distorted
@@ -202,12 +208,19 @@ private:
         return *best;
     }
 
+    void prepareSympathetic() {
+        sympathetic[0].prepare(rate, 1.7);
+        sympathetic[1].prepare(rate);
+    }
+
     void updateDampers() {
-        std::array<bool, 128> up {};
-        bool pedal = false;
-        for (int ch = 0; ch < 16; ++ch) pedal |= ch != 9 && parts[ch].program == 0 && parts[ch].pedal;
-        for (const auto& v : piano) if (v.active && (v.held || v.sustained)) up[(size_t)v.note] = true;
-        sympathetic.update([&](int n) { return pedal || up[(size_t)n]; });
+        for (int bus = 0; bus < 2; ++bus) {
+            std::array<bool, 128> up {};
+            bool pedal = false;
+            for (int ch = 0; ch < 16; ++ch) pedal |= ch != 9 && parts[ch].program == bus && parts[ch].pedal;
+            for (const auto& v : piano) if (v.active && v.concert == (bus == 0) && (v.held || v.sustained)) up[(size_t)v.note] = true;
+            sympathetic[bus].update([&](int n) { return pedal || up[(size_t)n]; });
+        }
     }
 
     void updateBend(int ch) { parts[ch].bend = std::pow(2.0, parts[ch].wheel * parts[ch].range / 12.0); }
@@ -216,9 +229,9 @@ private:
     std::array<PianoVoice, kSlots> piano;
     std::array<DrumVoice, kDrumSlots> drums;
     std::array<Part, 16> parts;
-    Sympathetic sympathetic;
+    std::array<Sympathetic, 2> sympathetic;
     Chorus chorus;
-    Reverb reverb;
+    Reverb reverb, hall;
     uint64_t stamp = 0;
     unsigned tick = 0;
     float limit = 0, release = .9998f;

@@ -16,16 +16,16 @@ int main(int argc, char** argv) {
         for (int vel : {30, 94, 126}) {
             s->prepare(SR); s->reset();
             s->tone = {.5f, .5f, 0, 0};
-            s->controller(0, 91, 0);
+            s->controller(0, 91, 0); s->programChange(0, 1);
             s->noteOn(0, note, vel);
             s->render(l.data(), r.data(), SR * 8);
             FILE* f = std::fopen((dir + "/n" + std::to_string(note) + "v" + std::to_string(vel) + ".f32").c_str(), "wb");
             for (int i = 0; i < SR * 8; ++i) { std::fwrite(&l[i], 4, 1, f); std::fwrite(&r[i], 4, 1, f); }
             std::fclose(f);
         }
-    // demo phrase with the default voicing
-    {
-        s->prepare(SR); s->reset(); s->tone = {};
+    // demo phrase, concert (0) and bright (1)
+    for (int program = 0; program < 2; ++program) {
+        s->prepare(SR); s->reset(); s->tone = {}; s->programChange(0, program);
         std::vector<float> out;
         auto wait = [&](double sec) {
             const int n = (int)(sec * SR);
@@ -49,8 +49,8 @@ int main(int argc, char** argv) {
         for (int n : {36, 48, 60, 64, 67, 72, 76}) s->noteOn(0, n, 112);
         wait(2.5);
         for (int n : {36, 48, 60, 64, 67, 72, 76}) s->noteOff(0, n);
-        wait(2.5);
-        FILE* f = std::fopen((dir + "/demo.f32").c_str(), "wb");
+        wait(4.5);
+        FILE* f = std::fopen((dir + (program ? "/bright.f32" : "/demo.f32")).c_str(), "wb");
         std::fwrite(out.data(), 4, out.size(), f);
         std::fclose(f);
         float peak = 0;
