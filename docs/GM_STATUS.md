@@ -195,3 +195,4 @@
 | gm062-v2 | Brass section | 1.0 | 1.8 |
 | gm063-v2 | Synth brass 1 | 0.6 | 1.7 |
 | gm064-v2 | Synth brass 2 | 0.2 | 4.2 |
+| gm065-v2 | Soprano saxophone | 1.2 | 1.6 |
