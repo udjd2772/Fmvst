@@ -281,3 +281,4 @@
 | gm044-v3 | Contrabass | 0.4 | 0.6 |
 | gm045-v3 | Tremolo strings | 1.5 | 2.6 |
 | gm046-v3 | Pizzicato strings | 1.5 | 3.1 |
+| gm048-v3 | Timpani | 1.0 | 1.6 |
