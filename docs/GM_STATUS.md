@@ -219,3 +219,4 @@
 | gm088-v2 | Bass and lead | 0.5 | 1.6 |
 | gm089-v2 | New age pad | 1.2 | 3.5 |
 | gm090-v2 | Warm pad | 0.2 | 6.3 |
+| gm091-v2 | Polysynth pad | 1.6 | 2.3 |
