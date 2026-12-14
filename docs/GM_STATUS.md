@@ -250,3 +250,4 @@
 | gm119-v2 | Synth drum | 8.0 | 4.4 |
 | gm120-v2 | Reverse cymbal | 1.4 | 10.4 |
 | gm121-v2 | Guitar fret noise | 4.1 | 3.8 |
+| gm122-v2 | Breath noise | 5.4 | 2.5 |
