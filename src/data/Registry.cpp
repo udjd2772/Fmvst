@@ -2,6 +2,7 @@
 #include "../spectral/Spectral.h"
 namespace fmvst {
 extern const SpecPatch kProgram004;
+extern const SpecPatch kProgram005;
 extern const SpecPatch kDrum27;
 extern const SpecPatch kDrum28;
 extern const SpecPatch kDrum29;
@@ -67,6 +68,7 @@ extern const SpecPatch kDrum87;
 const SpecPatch* spectralPatch(int program) {
     switch (program + 1) {
     case 4: return &kProgram004;
+    case 5: return &kProgram005;
     default: return nullptr;
     }
 }
