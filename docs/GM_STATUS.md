@@ -87,3 +87,4 @@
 | gm082 | Saw lead synth | 0.2 | 2.3 |
 | gm083 | Calliope lead | 0.2 | 1.6 |
 | gm084 | Chiff lead | 0.3 | 3.3 |
+| gm085 | Charang lead | 2.1 | 0.9 |
