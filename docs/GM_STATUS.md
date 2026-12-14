@@ -210,3 +210,4 @@
 | gm079-v2 | Human whistle | 0.1 | 2.3 |
 | gm080-v2 | Ocarina | 0.0 | 0.9 |
 | gm081-v2 | Square lead synth | 0.4 | 2.5 |
+| gm082-v2 | Saw lead synth | 0.2 | 2.3 |
