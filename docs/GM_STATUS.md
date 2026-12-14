@@ -39,3 +39,4 @@
 | gm034 | Fingered electric bass | 0.7 | 2.1 |
 | gm035 | Picked electric bass | 1.4 | 1.2 |
 | gm036 | Fretless bass | 1.5 | 3.2 |
+| gm037 | Slap bass (thumb) | 3.3 | 1.0 |
