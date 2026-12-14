@@ -240,3 +240,4 @@
 | gm109-v2 | Kenyan kalimba | 1.7 | 0.9 |
 | gm110-v2 | Highland bagpipe | 1.5 | 0.6 |
 | gm111-v2 | Fiddle | 1.5 | 0.7 |
+| gm112-v2 | Shehnai | 2.2 | 2.4 |
