@@ -59,3 +59,4 @@
 | gm054 | Voice oohs | 0.1 | 1.3 |
 | gm055 | Synth voice | 0.9 | 2.5 |
 | gm056 | Orchestra hit | 2.7 | 1.8 |
+| gm057 | Trumpet | 1.2 | 0.5 |
