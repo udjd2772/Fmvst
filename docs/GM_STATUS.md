@@ -22,3 +22,4 @@
 | gm017 | Hammond drawbar organ | 5.1 | 3.5 |
 | gm018 | Percussive organ | 7.9 | 0.9 |
 | gm019 | Rock organ with rotary | 6.9 | 2.6 |
+| gm020 | Pipe church organ | 3.6 | 1.7 |
