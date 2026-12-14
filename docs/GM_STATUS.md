@@ -233,3 +233,4 @@
 | gm102-v2 | Goblins (synth FX) | 0.1 | 5.0 |
 | gm103-v2 | Echoes (synth FX) | 0.9 | 2.0 |
 | gm104-v2 | Sci-fi (synth FX) | 1.0 | 2.4 |
+| gm105-v2 | Sitar | 1.5 | 2.4 |
