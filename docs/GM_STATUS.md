@@ -61,3 +61,4 @@
 | gm056 | Orchestra hit | 2.7 | 1.8 |
 | gm057 | Trumpet | 1.2 | 0.5 |
 | gm058 | Tenor trombone | 4.8 | 1.1 |
+| gm059 | Tuba | 2.4 | 0.8 |
