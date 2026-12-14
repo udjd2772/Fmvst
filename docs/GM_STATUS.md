@@ -91,3 +91,4 @@
 | gm086 | Voice lead | 4.3 | 1.2 |
 | gm087 | Fifths lead | 5.1 | 3.3 |
 | gm088 | Bass and lead | 0.5 | 1.6 |
+| gm089 | New age pad | 1.2 | 3.5 |
