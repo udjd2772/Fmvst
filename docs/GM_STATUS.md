@@ -168,3 +168,4 @@
 | gm032-v2 | Guitar harmonics | 4.0 | 4.8 |
 | gm036-v2 | Fretless bass | 1.5 | 3.2 |
 | gm037-v2 | Slap bass (thumb) | 3.3 | 1.0 |
+| gm038-v2 | Slap bass (pop) | 2.1 | 1.4 |
