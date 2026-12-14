@@ -77,3 +77,4 @@
 | gm072 | Bb clarinet | 0.1 | 1.3 |
 | gm073 | Piccolo | 0.1 | 1.5 |
 | gm074 | Concert flute | 0.1 | 1.2 |
+| gm075 | Alto recorder | 0.1 | 1.1 |
