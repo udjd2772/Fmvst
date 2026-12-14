@@ -317,3 +317,4 @@
 | gm043-v4 | Cello | 0.9 | 3.3 |
 | gm044-v4 | Contrabass | 0.3 | 0.7 |
 | gm049-v4 | String ensemble | 3.3 | 4.6 |
+| gm050-v4 | Slow string ensemble | 1.5 | 2.8 |

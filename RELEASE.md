@@ -1,11 +1,11 @@
-gm049-v4
+gm050-v4
 
-49번 String ensemble
+50번 Slow string ensemble
 
 분석 음원: 음마다 3세트. 실제 녹음: vsco: Violin Section/susVib, vsco: Viola Section/susvib, vsco: Cello Section/susvib
 
 이전 버전에서 바뀐 점: 2반음 간격, 세기 6단계로 더 촘촘하게 다시 분석했습니다.
 
-자동 비교(기준 음원과): 음색 차이 3.3 dB, 음량 곡선 차이 4.6 dB. 귀로 검수하지 않은 상태입니다.
+자동 비교(기준 음원과): 음색 차이 1.5 dB, 음량 곡선 차이 2.8 dB. 귀로 검수하지 않은 상태입니다.
 
 Windows VST3 + 실행 파일 zip, 소스 zip 첨부. 음원 출처는 tools/SOURCES.md.
