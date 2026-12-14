@@ -33,3 +33,4 @@
 | gm028 | Clean electric guitar | 3.8 | 0.6 |
 | gm029 | Palm muted guitar | 1.0 | 1.0 |
 | gm030 | Overdriven guitar | 2.6 | 1.0 |
+| gm031 | Distortion guitar | 3.1 | 1.5 |
