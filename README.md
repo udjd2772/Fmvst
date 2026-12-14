@@ -4,6 +4,7 @@
 
 - GM 128음색 + 드럼(노트 27~87), 16파트, 256보이스, 코러스·리버브, 피크 리미터
 - 1~3번은 전용 피아노 엔진, 4~128번과 드럼은 녹음을 분석해 배음·노이즈를 합성하는 엔진(`src/spectral`, 데이터 `src/data`)
+- 4번 이후와 드럼은 세기 4단계. 1번 피아노는 그랜드 2세트(Salamander, Splendid)를 분석
 - 분석 음원과 라이선스: [tools/SOURCES.md](tools/SOURCES.md) · 음색별 비교값: [docs/GM_STATUS.md](docs/GM_STATUS.md)
 
 ## 받기와 실행 (Windows 64비트)
