@@ -183,3 +183,4 @@
 | gm050-v2 | Slow string ensemble | 1.4 | 2.8 |
 | gm051-v2 | Synth strings 1 | 0.4 | 6.2 |
 | gm052-v2 | Synth strings 2 | 1.2 | 3.1 |
+| gm053-v2 | Choir aahs | 2.8 | 2.9 |
