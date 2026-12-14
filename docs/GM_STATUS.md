@@ -296,3 +296,4 @@
 | gm116-v3 | Woodblock | 8.5 | 2.8 |
 | gm117-v3 | Taiko drum | 2.1 | 2.5 |
 | gm118-v3 | Melodic tom | 2.7 | 3.6 |
+| gm120-v3 | Reverse cymbal | 1.9 | 4.7 |
