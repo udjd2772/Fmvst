@@ -155,3 +155,4 @@
 | gm015-v2 | Tubular bells | 0.3 | 0.4 |
 | gm016-v2 | Hammered dulcimer | 1.2 | 2.8 |
 | gm017-v2 | Hammond drawbar organ | 5.2 | 3.4 |
+| gm018-v2 | Percussive organ | 7.9 | 0.9 |
