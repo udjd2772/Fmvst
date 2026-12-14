@@ -202,3 +202,4 @@
 | gm071-v2 | Bassoon | 1.2 | 0.8 |
 | gm072-v2 | Bb clarinet | 0.1 | 1.3 |
 | gm073-v2 | Piccolo | 0.1 | 1.5 |
+| gm074-v2 | Concert flute | 0.1 | 1.2 |
