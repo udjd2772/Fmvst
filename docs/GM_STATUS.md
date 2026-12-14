@@ -179,3 +179,4 @@
 | gm046-v2 | Pizzicato strings | 3.3 | 4.5 |
 | gm047-v2 | Concert harp | 0.5 | 2.2 |
 | gm048-v2 | Timpani | 3.4 | 1.9 |
+| gm049-v2 | String ensemble | 0.9 | 2.4 |
