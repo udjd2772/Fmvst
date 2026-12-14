@@ -312,3 +312,4 @@
 | gm036-v4 | Fretless bass | 0.8 | 2.1 |
 | gm037-v4 | Slap bass (thumb) | 3.1 | 0.8 |
 | gm038-v4 | Slap bass (pop) | 0.3 | 0.3 |
+| gm041-v4 | Solo violin | 3.2 | 1.8 |
