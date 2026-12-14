@@ -68,3 +68,4 @@
 | gm063 | Synth brass 1 | 0.6 | 1.7 |
 | gm064 | Synth brass 2 | 0.2 | 4.2 |
 | gm065 | Soprano saxophone | 1.2 | 1.6 |
+| gm066 | Alto saxophone | 1.3 | 1.1 |
