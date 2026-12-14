@@ -106,3 +106,4 @@
 | gm101 | Brightness (synth FX) | 0.7 | 2.0 |
 | gm102 | Goblins (synth FX) | 0.1 | 5.0 |
 | gm103 | Echoes (synth FX) | 0.9 | 2.0 |
+| gm104 | Sci-fi (synth FX) | 1.0 | 2.4 |
