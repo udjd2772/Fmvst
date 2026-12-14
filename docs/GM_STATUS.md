@@ -221,3 +221,4 @@
 | gm090-v2 | Warm pad | 0.2 | 6.3 |
 | gm091-v2 | Polysynth pad | 1.6 | 2.3 |
 | gm092-v2 | Choir pad | 4.2 | 1.2 |
+| gm093-v2 | Bowed glass pad | 8.6 | 5.0 |
