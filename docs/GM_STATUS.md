@@ -283,3 +283,4 @@
 | gm046-v3 | Pizzicato strings | 1.5 | 3.1 |
 | gm048-v3 | Timpani | 1.0 | 1.6 |
 | gm049-v3 | String ensemble | 1.5 | 4.1 |
+| gm050-v3 | Slow string ensemble | 1.8 | 3.0 |
