@@ -105,3 +105,4 @@
 | gm100 | Atmosphere (synth FX) | 0.6 | 2.9 |
 | gm101 | Brightness (synth FX) | 0.7 | 2.0 |
 | gm102 | Goblins (synth FX) | 0.1 | 5.0 |
+| gm103 | Echoes (synth FX) | 0.9 | 2.0 |
