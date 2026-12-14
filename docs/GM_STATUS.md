@@ -308,3 +308,4 @@
 | gm032-v4 | Guitar harmonics | 4.0 | 4.8 |
 | gm033-v4 | Upright acoustic bass | 0.9 | 4.2 |
 | gm034-v4 | Fingered electric bass | 0.4 | 0.6 |
+| gm035-v4 | Picked electric bass | 1.7 | 1.6 |
