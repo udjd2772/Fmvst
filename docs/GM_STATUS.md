@@ -135,3 +135,4 @@
 | gm026-v2 | Steel acoustic guitar | 0.7 | 5.8 |
 | gm027-v2 | Jazz archtop guitar | 0.9 | 6.1 |
 | gm028-v2 | Clean electric guitar | 1.5 | 4.5 |
+| gm033-v2 | Upright acoustic bass | 2.4 | 0.6 |
