@@ -4,6 +4,7 @@ namespace fmvst {
 extern const SpecPatch kProgram004;
 extern const SpecPatch kProgram005;
 extern const SpecPatch kProgram006;
+extern const SpecPatch kProgram007;
 extern const SpecPatch kDrum27;
 extern const SpecPatch kDrum28;
 extern const SpecPatch kDrum29;
@@ -71,6 +72,7 @@ const SpecPatch* spectralPatch(int program) {
     case 4: return &kProgram004;
     case 5: return &kProgram005;
     case 6: return &kProgram006;
+    case 7: return &kProgram007;
     default: return nullptr;
     }
 }

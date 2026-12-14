@@ -9,3 +9,4 @@
 | gm004 | Honky-tonk upright | 0.4 | 0.3 |
 | gm005 | Rhodes electric piano | 0.2 | 2.0 |
 | gm006 | FM electric piano (DX) | 4.1 | 2.5 |
+| gm007 | French harpsichord | 1.4 | 2.0 |
