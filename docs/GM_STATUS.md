@@ -51,3 +51,4 @@
 | gm046 | Pizzicato strings | 3.3 | 4.5 |
 | gm047 | Concert harp | 1.0 | 4.7 |
 | gm048 | Timpani | 2.9 | 2.4 |
+| gm049 | String ensemble | 0.9 | 2.4 |
