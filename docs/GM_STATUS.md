@@ -25,3 +25,4 @@
 | gm020 | Pipe church organ | 3.6 | 1.7 |
 | gm021 | Reed organ / harmonium | 2.4 | 0.5 |
 | gm022 | Accordion | 2.4 | 0.9 |
+| gm023 | Hohner harmonica | 6.5 | 1.4 |
