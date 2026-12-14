@@ -287,3 +287,4 @@
 | gm058-v3 | Tenor trombone | 2.3 | 0.6 |
 | gm060-v3 | Harmon muted trumpet | 4.5 | 2.0 |
 | gm062-v3 | Brass section | 3.0 | 1.4 |
+| gm069-v3 | Oboe | 1.6 | 0.8 |
