@@ -115,3 +115,4 @@
 | gm110 | Highland bagpipe | 1.5 | 0.6 |
 | gm111 | Fiddle | 1.5 | 0.7 |
 | gm112 | Shehnai | 2.2 | 2.4 |
+| gm113 | Tinkle bell | 0.1 | 0.2 |
