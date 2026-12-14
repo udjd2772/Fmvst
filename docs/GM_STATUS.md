@@ -288,3 +288,4 @@
 | gm060-v3 | Harmon muted trumpet | 4.5 | 2.0 |
 | gm062-v3 | Brass section | 3.0 | 1.4 |
 | gm069-v3 | Oboe | 1.6 | 0.8 |
+| gm074-v3 | Concert flute | 0.2 | 1.4 |
