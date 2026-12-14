@@ -262,3 +262,4 @@
 | gm005-v3 | Rhodes electric piano | 0.0 | 1.0 |
 | gm007-v3 | French harpsichord | 1.5 | 1.8 |
 | gm008-v3 | Hohner Clavinet | 0.6 | 0.2 |
+| gm010-v3 | Glockenspiel | 0.2 | 1.0 |
