@@ -57,3 +57,4 @@
 | gm052 | Synth strings 2 | 1.2 | 3.1 |
 | gm053 | Choir aahs | 2.8 | 2.5 |
 | gm054 | Voice oohs | 0.1 | 1.3 |
+| gm055 | Synth voice | 0.9 | 2.5 |
