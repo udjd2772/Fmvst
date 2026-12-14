@@ -8,3 +8,4 @@
 | gm-drums-2 | Drum kit (short tails fixed, faster engine) | 2.9 | 2.7 |
 | gm004 | Honky-tonk upright | 0.4 | 0.3 |
 | gm005 | Rhodes electric piano | 0.2 | 2.0 |
+| gm006 | FM electric piano (DX) | 4.1 | 2.5 |
