@@ -299,3 +299,4 @@
 | gm120-v3 | Reverse cymbal | 1.9 | 4.7 |
 | gm123-v3 | Seashore | 2.6 | 0.9 |
 | gm025-v4 | Nylon classical guitar | 1.5 | 2.9 |
+| gm026-v4 | Steel acoustic guitar | 1.5 | 1.8 |
