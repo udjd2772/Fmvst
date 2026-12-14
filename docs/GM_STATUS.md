@@ -167,3 +167,4 @@
 | gm031-v2 | Distortion guitar | 3.1 | 1.5 |
 | gm032-v2 | Guitar harmonics | 4.0 | 4.8 |
 | gm036-v2 | Fretless bass | 1.5 | 3.2 |
+| gm037-v2 | Slap bass (thumb) | 3.3 | 1.0 |
