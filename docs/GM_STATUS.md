@@ -278,3 +278,4 @@
 | gm036-v3 | Fretless bass | 0.3 | 0.4 |
 | gm037-v3 | Slap bass (thumb) | 3.1 | 0.8 |
 | gm038-v3 | Slap bass (pop) | 0.2 | 0.3 |
+| gm044-v3 | Contrabass | 0.4 | 0.6 |
