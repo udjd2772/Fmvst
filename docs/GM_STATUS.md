@@ -142,3 +142,4 @@
 | gm068-v2 | Baritone saxophone | 3.2 | 2.4 |
 | gm-drums | Drum kit | 3.1 | 3.0 |
 | gm004-v2 | Honky-tonk upright | 0.4 | 0.3 |
+| gm005-v2 | Rhodes electric piano | 0.2 | 2.0 |
