@@ -229,3 +229,4 @@
 | gm098-v2 | Soundtrack (synth FX) | 5.2 | 2.6 |
 | gm099-v2 | Crystal (synth FX) | 0.2 | 0.3 |
 | gm100-v2 | Atmosphere (synth FX) | 0.6 | 2.9 |
+| gm101-v2 | Brightness (synth FX) | 0.7 | 2.0 |
