@@ -246,3 +246,4 @@
 | gm115-v2 | Steel drum | 0.6 | 0.7 |
 | gm116-v2 | Woodblock | 4.6 | 3.4 |
 | gm117-v2 | Taiko drum | 3.8 | 1.4 |
+| gm118-v2 | Melodic tom | 1.2 | 6.2 |
