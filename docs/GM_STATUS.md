@@ -175,3 +175,4 @@
 | gm042-v2 | Viola | 1.5 | 4.4 |
 | gm043-v2 | Cello | 0.9 | 3.2 |
 | gm044-v2 | Contrabass | 0.7 | 0.8 |
+| gm045-v2 | Tremolo strings | 1.0 | 6.5 |
