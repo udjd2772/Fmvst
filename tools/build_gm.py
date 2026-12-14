@@ -46,17 +46,17 @@ PROGRAMS = {
  22: P('Accordion', rel=.12, width=.3, lo=48, hi=92),
  23: P('Hohner harmonica', rel=.12, lo=48, hi=92, real=[(C, 'Harmonica-Hohner-Special20-C/Sustains/Normal')]),
  24: P('Bandoneon', rel=.12, width=.3, lo=48, hi=92),
- 25: P('Nylon classical guitar', 'D', rel=.2, lo=40, hi=84),
- 26: P('Steel acoustic guitar', 'D', rel=.2, lo=40, hi=84),
- 27: P('Jazz archtop guitar', 'D', rel=.12, lo=40, hi=84),
- 28: P('Clean electric guitar', 'D', rel=.12, lo=40, hi=88),
+ 25: P('Nylon classical guitar', 'D', rel=.2, lo=40, hi=84, real=[('meta', 'meta-nylon-guitar/ogg/'), ('spanish', 'samples/')]),
+ 26: P('Steel acoustic guitar', 'D', rel=.2, lo=40, hi=84, real=[('meta', 'meta-steel-guitar/ogg/')]),
+ 27: P('Jazz archtop guitar', 'D', rel=.12, lo=40, hi=84, real=[('shiny', 'Samples/electric/'), ('fsbsj', 'samples/bridge/')]),
+ 28: P('Clean electric guitar', 'D', rel=.12, lo=40, hi=88, real=[('fsbsc', 'samples/bridge/'), ('emily', 'notes/')]),
  29: P('Palm muted guitar', 'D', rel=.06, lo=40, hi=80),
  30: P('Overdriven guitar', 'S', rel=.12, lo=40, hi=84),
  31: P('Distortion guitar', 'S', rel=.12, lo=40, hi=84),
  32: P('Guitar harmonics', 'D', rel=.5, lo=52, hi=92),
- 33: P('Upright acoustic bass', 'D', rel=.15, lo=28, hi=64, real=[(V, 'Solo Contrabass/Pizz')]),
- 34: P('Fingered electric bass', 'D', rel=.1, lo=28, hi=64),
- 35: P('Picked electric bass', 'D', rel=.1, lo=28, hi=64),
+ 33: P('Upright acoustic bass', 'D', rel=.15, lo=28, hi=64, real=[('meat', 'Samples/pizz/'), (V, 'Solo Contrabass/Pizz')]),
+ 34: P('Fingered electric bass', 'D', rel=.1, lo=28, hi=64, real=[('yr', 'samples/finger'), ('pasta', 'samples/fetuccine/'), ('growly', 'sustain/')]),
+ 35: P('Picked electric bass', 'D', rel=.1, lo=28, hi=64, real=[('yr', 'samples/pick'), ('pasta', 'samples/linguine/')]),
  36: P('Fretless bass', 'D', rel=.12, lo=28, hi=64),
  37: P('Slap bass (thumb)', 'D', rel=.08, lo=28, hi=64),
  38: P('Slap bass (pop)', 'D', rel=.08, lo=28, hi=64),
@@ -87,9 +87,9 @@ PROGRAMS = {
  63: P('Synth brass 1', rel=.2, width=.6, lo=36, hi=92),
  64: P('Synth brass 2', rel=.3, width=.6, lo=36, hi=92),
  65: P('Soprano saxophone', rel=.1, lo=56, hi=87, real=[(C, 'Saxello/Non-Vibrato')]),
- 66: P('Alto saxophone', rel=.12, lo=49, hi=81),
+ 66: P('Alto saxophone', rel=.12, lo=49, hi=81, real=[('weresax', 'Samples/alto/')]),
  67: P('Tenor saxophone', rel=.14, lo=44, hi=76, real=[(C, 'Tenor Saxophone/Non-Vibrato')]),
- 68: P('Baritone saxophone', rel=.15, lo=36, hi=69),
+ 68: P('Baritone saxophone', rel=.15, lo=36, hi=69, real=[('bear', 'Samples/')]),
  69: P('Oboe', rel=.1, lo=58, hi=88, real=[(V, 'Woodwinds/Oboe/Sus')]),
  70: P('English horn', rel=.12, lo=52, hi=81),
  71: P('Bassoon', rel=.12, lo=34, hi=72, real=[(V, 'Bassoon/sus')]),
@@ -141,17 +141,22 @@ def fetch(lib, files):
     for i in range(0, len(missing), 40):
         subprocess.run(['git', '-C', root, 'checkout', '-q', 'HEAD', '--'] + missing[i:i+40], check=True)
 
-WORDS = {'pp': 1, 'p': 2, 'soft': 2, 'mp': 3, 'med': 4, 'mf': 4, 'f': 5, 'loud': 5, 'ff': 6}
+WORDS = {'pp': 1, 'p': 2, 'soft': 2, 'mp': 3, 'med': 4, 'mf': 4, 'f': 5, 'loud': 5, 'ff': 6, 'fff': 7}
+# files of a library that are not plain notes (releases, noises, second microphones)
+SKIP = {'shiny': ('release', 'mute', 'perc'), 'emily': ('release', 'noise'), 'weresax': ('_dnm',),
+        'bear': ('open_', 'close_', 'single_cycle', '_vl', 'subtone')}   # its _vl files are half second notes
 
 def parse(name):
     """(midi by name, loudness rank, round robin) of a sample file name."""
     base = os.path.splitext(os.path.basename(name))[0]
+    base = re.sub(r'(?<![A-Za-z])([A-G])s(\d)', r'\1#\2', base)            # Gs3 is G sharp
     m = None
     for m in re.finditer(r'(?<![A-Za-z])([A-G])(#|b)?(-?\d)(?![\d])', base): pass
+    if not m: m = re.search(r'(?:^|_)([a-g])(b|#)?(\d)(?=_|$)', base)      # lower case names: bb2 is B flat
     if not m: return None
-    midi = 12 * (int(m[3]) + 1) + {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}[m[1]]
+    midi = 12 * (int(m[3]) + 1) + {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}[m[1].upper()]
     midi += 1 if m[2] == '#' else -1 if m[2] == 'b' else 0
-    v = re.search(r'_(?:vl|v)(\d+)(?![\d])', base)
+    v = re.search(r'_(?:[Vv]el|vl|v)(\d+)(?![\d])', base)
     if v: level = int(v[1])
     else:
         words = [WORDS[w] for w in re.split(r'[_\- ]', base.lower()) if w in WORDS]
@@ -170,9 +175,24 @@ def detect_pitch(x):
         if r[k] > .8 * top and r[k] >= r[k-1] and r[k] >= r[k+1]: return L.SR / k
     return 0
 
+def unnumbered_index(lib, files):
+    """Files named by note only (A#.flac): the octave comes from the audio."""
+    fetch(lib, files)
+    items = []
+    for f in files:
+        name = os.path.basename(f)
+        pitch_class = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}[name[0]] + ('#' in name)
+        hz = detect_pitch(L.load(os.path.join(LIB, lib, f), 2))
+        if not hz: continue
+        heard = 69 + 12 * np.log2(hz / 440)
+        items.append((int(pitch_class + 12 * round((heard - pitch_class) / 12)), 1.0, lib, f))
+    return items
+
 def real_index(lib, folder):
-    files = [f for f in listing(lib) if folder.lower() in f.lower() and f.lower().endswith(('.wav', '.flac'))
-             and '/release' not in f.lower() and 'roll' not in os.path.basename(f).lower()]
+    files = [f for f in listing(lib) if folder.lower() in f.lower() and f.lower().endswith(('.wav', '.flac', '.ogg'))
+             and '/release' not in f.lower() and 'roll' not in os.path.basename(f).lower()
+             and not any(w in os.path.basename(f).lower() for w in SKIP.get(lib, ()))]
+    if lib == 'yr': return unnumbered_index(lib, files)
     found = {}
     for f in files:
         p = parse(f)
@@ -238,7 +258,7 @@ def drum_index(lib, pattern):
     for f in files:
         base = os.path.splitext(os.path.basename(f))[0]
         span = re.search(r'_(\d+)_(\d+)(?:_|$)', base)
-        v = re.search(r'_(?:vl|v)(\d+)(?![\d])', base)
+        v = re.search(r'_(?:[Vv]el|vl|v)(\d+)(?![\d])', base)
         r = re.search(r'rr(\d+)|-(\d+)$|_(\d+)$', base)
         level = int(v[1]) if v else int(span[2]) if span and int(span[2]) > 20 else 1
         take = int(next(g for g in r.groups() if g)) if r else 1
@@ -257,7 +277,8 @@ def analyse_drum(job):
         if r:
             results.append(r)
             if raw is None: raw = x
-    for name in ('gugs', 'fluid'):
+    recorded = len([r for r in results if r])
+    for name in ('gugs', 'fluid') if recorded < 2 else ():          # two real instruments need no GM sets
         x = font(name).note(128, 0, note, velocity, 6.0)
         if x is None: continue
         r = L.analyse(x, 0, False, True, False)
@@ -297,7 +318,7 @@ def build_drums(pool):
     print(f'drums: {len(have)} sounds, {real} from real recordings, missing {missing}', flush=True)
 
 # ---------------------------------------------------------------- melodic programs
-LAYERS = [(48, .3), (112, 1.0)]      # velocity, loudness rank of the recording
+LAYERS = [(32, .15), (64, .4), (96, .7), (120, 1.0)]      # velocity, loudness rank of the recording
 
 def analyse_note(job):
     program, spec, key, velocity, chosen = job
@@ -310,7 +331,8 @@ def analyse_note(job):
         x = L.load(os.path.join(LIB, lib, f))
         results.append(L.analyse(x, 440 * 2 ** ((midi - 69) / 12), harmonic, False, sustained))
         if raw is None: raw = x
-    for name in ('gugs', 'fluid'):
+    recorded = len([r for r in results if r])
+    for name in ('gugs', 'fluid') if recorded < 2 else ():          # two real instruments need no GM sets
         if program in PRIMARY_ONLY and name == 'fluid' and results: continue
         x = font(name).note(0, program - 1, key, velocity, hold)
         if x is None: continue
@@ -365,8 +387,9 @@ def build_program(program, pool):
                 f'{spec["release"]}f, {vib[0]:.2f}f, {vib[1]:.1f}f, {spec["width"]}f, {len(keys)}, {len(LAYERS)}, notes}};\n}}\n')
     # reference audio for the automatic check
     mid = keys[len(keys) // 2]
-    done[mid, 112][4].tofile(f'{OUT}/ref{program:03d}.f32')
-    info = dict(program=program, name=spec['name'], key=done[mid, 112][5], keys=len(keys), real=[f'{l}: {d}' for (l, d), ix in zip(spec['real'], indexes) if ix],
+    top = LAYERS[-1][0]
+    done[mid, top][4].tofile(f'{OUT}/ref{program:03d}.f32')
+    info = dict(program=program, name=spec['name'], key=done[mid, top][5], velocity=top, keys=len(keys), real=[f'{l}: {d}' for (l, d), ix in zip(spec['real'], indexes) if ix],
                 sources=int(np.median([r[3] for r in done.values()])))
     json.dump(info, open(f'{OUT}/P{program:03d}.json', 'w'))
     print(f'GM {program:3d} {spec["name"]}: {len(keys)} keys, {info["sources"]} sources per note, vibrato {vib}', flush=True)

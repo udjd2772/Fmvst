@@ -8,6 +8,7 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SR = 48000
+SUFFIX = os.environ.get('TAG_SUFFIX', '')   # e.g. -v2 when a sound is rebuilt from better sources
 TRAILER = ('Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\n'
            'Claude-Session: https://claude.ai/code/session_01PmtTmXcFGKVW8J1o4wBAEL')
 
@@ -48,10 +49,10 @@ def compare(ref, got):
     c, d = curve(ref), curve(got)
     return s, float(np.mean(np.abs(c - d)))
 
-def check(channel, program, note, ref_path, out):
+def check(channel, program, note, ref_path, out, velocity=112):
     ref = np.fromfile(ref_path, np.float32).astype(float)
     ref = ref[max(0, int(np.argmax(np.abs(ref) > .02 * np.abs(ref).max())) - 24):]
-    run('./build/probe', str(channel), str(program), str(note), '112', f'{len(ref)/SR:.3f}', out)
+    run('./build/probe', str(channel), str(program), str(note), str(velocity), f'{len(ref)/SR:.3f}', out)
     y = np.fromfile(out, np.float32).astype(float)
     if not np.isfinite(y).all() or np.abs(y).max() < 1e-3: raise RuntimeError(f'silent or broken: program {program} note {note}')
     y = y[max(0, int(np.argmax(np.abs(y) > .02 * np.abs(y).max())) - 24):]
@@ -76,9 +77,10 @@ def main():
             tag, title = 'gm-drums', f'드럼 키트: GM/GS 타악기 {len(info["notes"])}종 (실제 녹음 기반 {info["real"]}종), 세기 3단계'
         else:
             p = info['program']
-            s, e = check(0, p - 1, info['key'], f'{gen}/ref{p:03d}.f32', tmp)
+            s, e = check(0, p - 1, info['key'], f'{gen}/ref{p:03d}.f32', tmp, info.get('velocity', 112))
             real = ', '.join(info['real']) if info['real'] else f'없음 (해당 실제 녹음 라이브러리가 없어 GM 세트 {info["sources"]}종 사용)'
-            tag, title = f'gm{p:03d}', f'{p}번 {info["name"]}\n\n분석 음원: 음마다 {info["sources"]}세트. 실제 녹음: {real}'
+            tag, title = f'gm{p:03d}' + SUFFIX, f'{p}번 {info["name"]}\n\n분석 음원: 음마다 {info["sources"]}세트. 실제 녹음: {real}'
+        if SUFFIX: title += '\n\n이전 버전에서 바뀐 점: 실제 녹음 음원을 바꾸거나 더했고, 세기 단계를 2개에서 4개로 늘렸습니다.'
         notes = (f'{tag}\n\n{title}\n\n자동 비교(기준 음원과): 음색 차이 {s:.1f} dB, 음량 곡선 차이 {e:.1f} dB. '
                  '귀로 검수하지 않은 상태입니다.\n\nWindows VST3 + 실행 파일 zip, 소스 zip 첨부. 음원 출처는 tools/SOURCES.md.\n')
         open(os.path.join(ROOT, 'RELEASE.md'), 'w').write(notes)

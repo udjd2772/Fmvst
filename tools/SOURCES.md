@@ -10,5 +10,8 @@
 | [VSCO 2 CE](https://github.com/sgossner/VSCO-2-CE) | 관현악기 | CC0 |
 | [VCSL](https://github.com/sgossner/VCSL) | 각종 악기·타악기 | CC0 |
 | [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums) | 드럼·타악기 | CC0 |
+| [Meta Open Sound](https://github.com/facebookincubator/Meta-open-sound) | 25·26번 | CC0 |
+| [FreePats](https://freepats.zenvoid.org/): Spanish Classical Guitar, FSBS Electric Guitar, YR Bass | 25·27·28·34·35번 | CC0 |
+| [Karoryfer](https://github.com/sfzinstruments): Shinyguitar, Emilyguitar, Meatbass, Pastabass, Growlybass, Weresax, Bear Sax | 27·28·33~35·66·68번 | CC0 |
 
 GeneralUser GS의 라이선스 문서는 일부 샘플의 원출처를 확신할 수 없다고 밝히고 있습니다. 상업 배포 전에 확인하세요.
