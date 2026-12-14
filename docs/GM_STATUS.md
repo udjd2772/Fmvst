@@ -76,3 +76,4 @@
 | gm071 | Bassoon | 1.2 | 0.8 |
 | gm072 | Bb clarinet | 0.1 | 1.3 |
 | gm073 | Piccolo | 0.1 | 1.5 |
+| gm074 | Concert flute | 0.1 | 1.2 |
