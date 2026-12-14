@@ -99,3 +99,4 @@
 | gm094 | Metallic pad | 1.3 | 1.5 |
 | gm095 | Halo pad | 0.4 | 4.0 |
 | gm096 | Sweep pad | 0.2 | 6.1 |
+| gm097 | Rain (synth FX) | 0.1 | 3.0 |
