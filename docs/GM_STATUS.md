@@ -238,3 +238,4 @@
 | gm107-v2 | Shamisen | 0.3 | 7.2 |
 | gm108-v2 | Koto | 3.0 | 2.3 |
 | gm109-v2 | Kenyan kalimba | 1.7 | 0.9 |
+| gm110-v2 | Highland bagpipe | 1.5 | 0.6 |
