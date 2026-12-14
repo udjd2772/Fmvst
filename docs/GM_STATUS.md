@@ -259,3 +259,4 @@
 | gm128-v2 | Gunshot | 2.7 | 2.8 |
 | gm-drums-v4 | Drum kit | 3.0 | 2.8 |
 | gm004-v3 | Honky-tonk upright | 1.6 | 4.3 |
+| gm005-v3 | Rhodes electric piano | 0.0 | 1.0 |
