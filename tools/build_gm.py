@@ -250,7 +250,7 @@ DRUMS = {
  82: D('Shaker', r'perc/close/shaker/.*Shake1U', r'Shaker, Large/', loud=.11), 83: D('Jingle bell', r'perc/close/sleighbells/', r'Sleigh Bells/', loud=.12),
  84: D('Bell tree', r'perc/close/belltree/', r'Bell Tree/Stroke', loud=.12), 85: D('Castanets'), 86: D('Mute surdo', loud=.3), 87: D('Open surdo', loud=.3),
 }
-DRUM_LAYERS = [(35, .25), (80, .65), (122, 1.0)]
+DRUM_LAYERS = [(30, .2), (64, .45), (96, .75), (122, 1.0)]
 
 def drum_index(lib, pattern):
     files = [f for f in listing(lib) if re.search(pattern, f) and f.lower().endswith(('.wav', '.flac'))]
