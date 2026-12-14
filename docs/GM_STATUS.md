@@ -234,3 +234,4 @@
 | gm103-v2 | Echoes (synth FX) | 0.9 | 2.0 |
 | gm104-v2 | Sci-fi (synth FX) | 1.0 | 2.4 |
 | gm105-v2 | Sitar | 1.5 | 2.4 |
+| gm106-v2 | Banjo | 1.8 | 3.5 |
