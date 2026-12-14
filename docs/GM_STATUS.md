@@ -139,3 +139,4 @@
 | gm034-v2 | Fingered electric bass | 2.3 | 2.3 |
 | gm035-v2 | Picked electric bass | 4.2 | 4.2 |
 | gm066-v2 | Alto saxophone | 1.4 | 0.6 |
+| gm068-v2 | Baritone saxophone | 3.2 | 2.4 |
