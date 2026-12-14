@@ -13,3 +13,4 @@
 | gm008 | Hohner Clavinet | 1.9 | 3.4 |
 | gm009 | Celesta | 0.1 | 0.3 |
 | gm010 | Glockenspiel | 0.2 | 1.0 |
+| gm011 | Music box | 0.1 | 0.7 |
