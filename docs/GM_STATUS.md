@@ -152,3 +152,4 @@
 | gm012-v2 | Vibraphone | 0.0 | 0.2 |
 | gm013-v2 | Marimba | 0.2 | 0.4 |
 | gm014-v2 | Xylophone | 0.2 | 0.5 |
+| gm015-v2 | Tubular bells | 0.3 | 0.4 |
