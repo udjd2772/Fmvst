@@ -158,3 +158,4 @@
 | gm018-v2 | Percussive organ | 7.9 | 0.9 |
 | gm019-v2 | Rock organ with rotary | 6.9 | 2.6 |
 | gm020-v2 | Pipe church organ | 3.6 | 1.7 |
+| gm021-v2 | Reed organ / harmonium | 2.4 | 0.5 |
