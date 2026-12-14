@@ -19,3 +19,4 @@
 | gm014 | Xylophone | 0.2 | 0.5 |
 | gm015 | Tubular bells | 0.3 | 0.4 |
 | gm016 | Hammered dulcimer | 1.2 | 2.8 |
+| gm017 | Hammond drawbar organ | 5.1 | 3.5 |
