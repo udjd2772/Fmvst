@@ -292,3 +292,4 @@
 | gm108-v3 | Koto | 2.4 | 0.9 |
 | gm109-v3 | Kenyan kalimba | 1.8 | 0.9 |
 | gm111-v3 | Fiddle | 2.4 | 1.5 |
+| gm114-v3 | Agogo bells | 2.9 | 2.0 |
