@@ -182,3 +182,4 @@
 | gm049-v2 | String ensemble | 0.9 | 2.4 |
 | gm050-v2 | Slow string ensemble | 1.4 | 2.8 |
 | gm051-v2 | Synth strings 1 | 0.4 | 6.2 |
+| gm052-v2 | Synth strings 2 | 1.2 | 3.1 |
