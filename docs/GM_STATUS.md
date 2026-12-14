@@ -295,3 +295,4 @@
 | gm114-v3 | Agogo bells | 2.9 | 2.0 |
 | gm116-v3 | Woodblock | 8.5 | 2.8 |
 | gm117-v3 | Taiko drum | 2.1 | 2.5 |
+| gm118-v3 | Melodic tom | 2.7 | 3.6 |
