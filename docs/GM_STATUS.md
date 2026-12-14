@@ -130,3 +130,4 @@
 | gm125 | Telephone ring | 0.7 | 0.9 |
 | gm126 | Helicopter | 3.4 | 8.4 |
 | gm127 | Applause | 2.6 | 2.2 |
+| gm128 | Gunshot | 2.7 | 2.8 |
