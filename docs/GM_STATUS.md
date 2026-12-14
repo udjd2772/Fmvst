@@ -50,3 +50,4 @@
 | gm045 | Tremolo strings | 1.0 | 6.5 |
 | gm046 | Pizzicato strings | 3.3 | 4.5 |
 | gm047 | Concert harp | 1.0 | 4.7 |
+| gm048 | Timpani | 2.9 | 2.4 |
