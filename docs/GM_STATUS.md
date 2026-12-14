@@ -145,3 +145,4 @@
 | gm005-v2 | Rhodes electric piano | 0.2 | 2.0 |
 | gm006-v2 | FM electric piano (DX) | 4.0 | 2.3 |
 | gm007-v2 | French harpsichord | 1.4 | 2.0 |
+| gm008-v2 | Hohner Clavinet | 1.9 | 3.4 |
