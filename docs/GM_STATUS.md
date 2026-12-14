@@ -274,3 +274,4 @@
 | gm029-v3 | Palm muted guitar | 4.1 | 2.7 |
 | gm030-v3 | Overdriven guitar | 2.2 | 3.5 |
 | gm031-v3 | Distortion guitar | 1.3 | 1.2 |
+| gm034-v3 | Fingered electric bass | 1.2 | 0.8 |
