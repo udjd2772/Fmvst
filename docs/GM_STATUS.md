@@ -201,3 +201,4 @@
 | gm070-v2 | English horn | 1.3 | 1.4 |
 | gm071-v2 | Bassoon | 1.2 | 0.8 |
 | gm072-v2 | Bb clarinet | 0.1 | 1.3 |
+| gm073-v2 | Piccolo | 0.1 | 1.5 |
