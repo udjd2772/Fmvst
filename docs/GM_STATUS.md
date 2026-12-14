@@ -284,3 +284,4 @@
 | gm048-v3 | Timpani | 1.0 | 1.6 |
 | gm049-v3 | String ensemble | 1.5 | 4.1 |
 | gm050-v3 | Slow string ensemble | 1.8 | 3.0 |
+| gm058-v3 | Tenor trombone | 2.3 | 0.6 |
