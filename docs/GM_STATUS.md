@@ -52,3 +52,4 @@
 | gm047 | Concert harp | 1.0 | 4.7 |
 | gm048 | Timpani | 2.9 | 2.4 |
 | gm049 | String ensemble | 0.9 | 2.4 |
+| gm050 | Slow string ensemble | 1.5 | 2.3 |
