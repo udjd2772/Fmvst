@@ -253,3 +253,4 @@
 | gm122-v2 | Breath noise | 5.4 | 2.5 |
 | gm123-v2 | Seashore | 3.6 | 2.5 |
 | gm124-v2 | Bird tweet | 3.6 | 4.0 |
+| gm125-v2 | Telephone ring | 0.7 | 0.9 |
