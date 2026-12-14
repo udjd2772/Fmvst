@@ -90,3 +90,4 @@
 | gm085 | Charang lead | 2.1 | 0.9 |
 | gm086 | Voice lead | 4.3 | 1.2 |
 | gm087 | Fifths lead | 5.1 | 3.3 |
+| gm088 | Bass and lead | 0.5 | 1.6 |
