@@ -28,3 +28,4 @@
 | gm023 | Hohner harmonica | 6.5 | 1.4 |
 | gm024 | Bandoneon | 3.1 | 3.1 |
 | gm025 | Nylon classical guitar | 1.4 | 9.0 |
+| gm026 | Steel acoustic guitar | 2.0 | 1.2 |
