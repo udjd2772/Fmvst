@@ -159,3 +159,4 @@
 | gm019-v2 | Rock organ with rotary | 6.9 | 2.6 |
 | gm020-v2 | Pipe church organ | 3.6 | 1.7 |
 | gm021-v2 | Reed organ / harmonium | 2.4 | 0.5 |
+| gm022-v2 | Accordion | 2.4 | 0.9 |
