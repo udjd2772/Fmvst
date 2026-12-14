@@ -31,10 +31,36 @@ struct SpecPatch {
 
 const SpecPatch* spectralPatch(int program);   // nullptr when the program has no data
 const SpecPatch* spectralDrum(int note);
+// playing noises (data/Noises.cpp): keys = number of takes
+extern const SpecPatch kGuitarRelease, kGuitarSlide, kBassRelease, kBassSlide, kKeyRelease;
+
+// How a variation (bank select) changes a sound; the default leaves it as fitted.
+struct Variation {
+    float pitch = 1;          // frequency factor
+    float gain = 1, pan = 0;  // pan -1..1 moves a doubled layer aside
+    float attack = 0;         // extra fade in, seconds
+    float release = 1;        // factor on the release time
+    float decay = 1;          // factor on the speed of the decay
+    float tilt = 0;           // dB per octave above the fundamental
+};
+
+// Synth sounds (programs 81-104) are not fitted to anything: they are designed here.
+enum class Wave { Saw, Square, Pulse, Triangle, Voice, Glass, Bell };
+struct Design {
+    Wave wave;
+    float bright, dark, resonance, filterDecay;     // cutoff Hz at the strike and later, peak height, seconds
+    float attack, decay, sustain, release;          // amplitude envelope
+    float detune; int unison; float width;          // cents between the outer readers, how many, stereo
+    float interval, intervalLevel, sub;             // second pitch (frequency ratio), octave below
+    float noise, noiseHz, noiseDecay;               // breath or chiff; decay 0 = held
+    float vibratoRate, vibratoCents;
+    float sweep, sweepDepth;                        // slow filter movement, Hz and 0..1
+    float echo;                                     // repeats, seconds apart
+};
 
 // Held sounds repeat one period, computed from the measured harmonics when the note starts.
 // No recording is involved: this is additive synthesis done ahead of time.
-constexpr int kTable = 2048;
+constexpr int kTable = 2048;              // 2^11, readers rely on it
 
 inline void inverseFft(float* re, float* im) {
     static const std::array<float, kTable> cosines = [] {
@@ -89,17 +115,19 @@ public:
                 bank.norm[b] = float(1.0 / std::sqrt(energy / 3.0 + 1e-12));
             }
         }
-        for (int b = 0; b < kBands; ++b) { nb0[b] = bank.b0[b]; na1[b] = bank.a1[b]; na2[b] = bank.a2[b]; norm[b] = bank.norm[b]; }
+        for (int b = 0; b < kBands; ++b) { nb0[b] = bank.b0[b]; na1[b] = bank.a1[b]; na2[b] = bank.a2[b]; norm[b] = bankNorm[b] = bank.norm[b]; }
     }
 
-    void start(int ch, int n, int velocity, const SpecPatch& p, int prog, uint64_t stamp) {
-        channel = ch; note = n; program = prog; age = stamp; patch = &p;
+    void start(int ch, int n, int velocity, const SpecPatch& p, int prog, uint64_t stamp, const Variation& v = {}, int round = 0) {
+        channel = ch; note = n; program = prog; age = stamp; patch = &p; design = nullptr; var = v;
+        noteHz = 440.0 * std::pow(2.0, (n - 69) / 12.0);
         active = held = true; sustained = dying = false; t = 0; releaseGain = 1; fade = 1; level = 1;
         rng = (uint32_t)stamp * 2654435761u | 1u;
 
         int k = 0;
         for (int i = 1; i < p.keys; ++i)
             if (std::abs(p.notes[i * p.layers].key - n) < std::abs(p.notes[k * p.layers].key - n)) k = i;
+        if (p.drum) k = round % p.keys;                                             // another take of the same strike
         const SpecNote* row = &p.notes[k * p.layers];
         int lo = 0;
         while (lo < p.layers - 2 && velocity >= row[lo + 1].velocity) ++lo;
@@ -107,7 +135,7 @@ public:
         mix = a == b ? 0.f : std::clamp((velocity - a->velocity) / float(b->velocity - a->velocity), 0.f, 1.f);
         main = mix < .5f ? a : b;
 
-        gain = std::pow(velocity / 127.f, 1.5f) * 1.3f;
+        gain = std::pow(velocity / 127.f, 1.5f) * 1.3f * var.gain;
         base = p.drum ? 1.0 : 440.0 * std::pow(2.0, (n - 69) / 12.0) / main->hz;   // transposition of the recording
         if (p.drum) base = 1.0 + .006 * random();                                  // no two hits alike
         count = main->partials; groups = (count + 3) / 4;
@@ -116,6 +144,10 @@ public:
             re[i] = std::cos(phase); im[i] = std::sin(phase);
             amp[i] = 0; pan[i] = i < count ? p.width * random() : 0;
             wobble[i] = 3.14159f * random(); speed[i] = .6f + .5f * std::fabs(random());
+            // percussion: every strike excites the resonances a little differently
+            shape[i] = p.drum ? 1.f + .14f * random() : 1.f;
+            if (var.tilt != 0 && i < count)
+                shape[i] *= tiltGain(p.drum ? main->freq[i] : main->freq[i] / 512.0 * noteHz, p.drum ? 500.0 : noteHz);
         }
         // only the noise bands that the recording actually uses
         int top = 0;
@@ -123,6 +155,11 @@ public:
             for (int f = 0; f < kFrames; ++f) if (main->noise[bnd * kFrames + f] > 70) { top = bnd + 1; break; }
         bandGroups = (top + 3) / 4;
         for (int i = 0; i < kBands; ++i) { z1[i] = z2[i] = bandAmp[i] = 0; }
+        if (var.tilt != 0) {
+            const double step = std::pow((double)kBandHigh / kBandLow, 1.0 / (kBands - 1));
+            for (int i = 0; i < kBands; ++i) norm[i] = bankNorm[i] * tiltGain(kBandLow * std::pow(step, i), p.drum ? 500.0 : noteHz);
+        } else
+            for (int i = 0; i < kBands; ++i) norm[i] = bankNorm[i];
         x1 = x2 = 0;
         noiseScale = 1;
         readers = 0;
@@ -134,19 +171,21 @@ public:
 
     // Adds up to 32 samples into left/right.
     void render(float* left, float* right, int n, double bend, double modWheel) {
-        const float end = float(t + n / sr);
+        if (design) { renderDesign(left, right, n, bend, modWheel); return; }
+        const float end = float((t + n / sr) * var.decay);
         int f = 0;
         while (f < kFrames - 2 && kTimes[f + 1] <= end) ++f;
         const float x = std::clamp((end - kTimes[f]) / (kTimes[f + 1] - kTimes[f]), 0.f, 1.f);
-        if (!patch->oneShot && !held && !sustained) releaseGain *= float(std::exp(-6.9 * n / (patch->release * sr)));
+        if (!patch->oneShot && !held && !sustained) releaseGain *= float(std::exp(-6.9 * n / (patch->release * var.release * sr)));
         float tail = 1;
         if (end > kTimes[kFrames - 1] && !patch->sustained) tail = std::exp(-(end - kTimes[kFrames - 1]) * 1.5f);
-        const float g = gain * releaseGain * tail;
+        float g = gain * releaseGain * tail;
+        if (var.attack > 0) g *= std::min(1.f, float((t + n / sr) / var.attack));
 
         const float cents = 10.f * (main->pitch[f] * (1 - x) + main->pitch[f + 1] * x);
         const double depth = patch->vibratoCents * std::min(1.0, std::max(0.0, t - .15) * 2.5) + modWheel * 35;
         const double vib = std::sin(6.283185307179586 * (patch->vibratoRate > 0 ? patch->vibratoRate : 5.3) * t);
-        const double pitch = base * bend * std::pow(2.0, (cents + depth * vib) / 1200.0);
+        const double pitch = base * bend * var.pitch * std::pow(2.0, (cents + depth * vib) / 1200.0);
 
         if (readers > 0) { renderTable(left, right, n, f, x, g, pitch); return; }
 
@@ -158,7 +197,7 @@ public:
             if (i < count) {
                 hz = (patch->drum ? (double)main->freq[i] : main->freq[i] / 512.0 * main->hz) * pitch;
                 if (hz < sr * .46) {
-                    target = value(&Source::amp, i, f, x) * g;
+                    target = value(&Source::amp, i, f, x) * g * shape[i];
                     if (patch->sustained && t > 1) target *= 1 + .07f * wave(float(speed[i] * t) + wobble[i] * .159155f);
                 }
             }
@@ -195,8 +234,10 @@ public:
 private:
     using Source = SpecNote;
     float noiseScale = 1, envelope[kFrames] = {}, partialSum = 0, lastLevel = 0;
-    float table[kTable + 1];
-    float phase[4] = {}, ratio[4] = {}, readerLeft[4] = {}, readerRight[4] = {};
+    float pairs[(kTable + 1) * 2];          // two spectra side by side: one memory line serves both
+    uint32_t phase[6] = {};                  // the whole range is one period
+    float ratio[6] = {}, readerLeft[6] = {}, readerRight[6] = {}, drift[6] = {}, driftRate[6] = {};
+    float driftCents = 0, bow = 0, bowLow = 0, bowHigh = 0, morph = 0;
     int readers = 0;
 
     void startTable(const SpecPatch& p, int prog) {
@@ -231,15 +272,25 @@ private:
                 harmonic[h] = std::sqrt(harmonic[h] * harmonic[h] + 2 * noise * noise / (float)members[b]);
             }
         }
-        float re[kTable] = {}, im[kTable] = {};
+        // the colour shortly after the onset, scaled to the steady loudness: bowing and breath settle from it
+        float early[kTable / 2] = {};
+        for (int i = 0; i < main->partials; ++i) {
+            const int h = (int)(main->freq[i] / 512.f + .5f);
+            if (h >= 1 && h <= top) early[h] = decode((float)main->amp[i * kFrames + 8]);
+        }
+        float steadyPower = 0, earlyPower = 0;
+        for (int h = 1; h <= top; ++h) { steadyPower += harmonic[h] * harmonic[h]; earlyPower += early[h] * early[h]; }
+        const float match = earlyPower > 1e-12f ? std::sqrt(steadyPower / earlyPower) : 0.f;
+        float angle[kTable / 2];
+        for (int h = 1; h <= top; ++h) angle[h] = 6.2831853f * random();
+        if (var.tilt != 0)
+            for (int h = 1; h <= top; ++h) { const float k = tiltGain(h * hz, hz); harmonic[h] *= k; early[h] *= k; }
         for (int h = 1; h <= top; ++h) {
             partialSum += harmonic[h];
-            const float angle = 6.2831853f * random();
-            re[h] = harmonic[h] * std::cos(angle); im[h] = harmonic[h] * std::sin(angle);
+            early[h] = match > 0 ? std::max(early[h] * match, .5f * harmonic[h]) : harmonic[h];
         }
-        inverseFft(re, im);
-        for (int i = 0; i < kTable; ++i) table[i] = im[i];
-        table[kTable] = table[0];
+        makeTable(pairs, harmonic, angle, top);
+        makeTable(pairs + 1, early, angle, top);
         for (int f = 0; f < kFrames; ++f) envelope[f] = std::min(2.f, std::sqrt(power[f] / (power[steady] + 1e-20f)));
 
         // several detuned readers give an ensemble its width
@@ -248,41 +299,183 @@ private:
         for (int r = 0; r < readers; ++r) {
             const float side = readers == 1 ? 0.f : r * 2.f / (readers - 1) - 1;
             ratio[r] = std::pow(2.f, side * detune * (1 + .15f * random()) / 1200);
-            phase[r] = std::fabs(random()) * kTable;
+            phase[r] = rng;
             const float pan = .8f * p.width * side + (readers == 1 ? p.width * .3f * random() : 0.f);
             const float share = 1 / std::sqrt((float)readers);
             readerLeft[r] = share * (1 - pan); readerRight[r] = share * (1 + pan);
+            drift[r] = 3.14159f * random(); driftRate[r] = .35f + .5f * std::fabs(random());
         }
         // "fifths" lead and "soundtrack" carry a second pitch: a fourth below, a fifth above
         const float interval = prog == 86 ? .7492f : prog == 97 ? 1.4983f : 0.f;
         if (interval > 0) {
-            ratio[readers] = interval; phase[readers] = 0; readerLeft[readers] = readerRight[readers] = .7f; ++readers;
+            ratio[readers] = interval; phase[readers] = 0u; readerLeft[readers] = readerRight[readers] = .7f;
+            drift[readers] = driftRate[readers] = 0; ++readers;
         }
+        const bool organ = prog >= 16 && prog <= 20, solo = prog >= 40 && prog <= 43;
+        driftCents = organ ? .6f : solo ? 2.5f : strings ? 4.5f : 2.f;
+        bow = solo || prog == 110 ? .05f : 0.f;
+        bowLow = bowHigh = 0; morph = 1;
         lastLevel = 0;
+    }
+
+    static void makeTable(float* out, const float* harmonic, const float* angle, int top) {
+        float re[kTable] = {}, im[kTable] = {};
+        for (int h = 1; h <= top; ++h) { re[h] = harmonic[h] * std::cos(angle[h]); im[h] = harmonic[h] * std::sin(angle[h]); }
+        inverseFft(re, im);
+        for (int i = 0; i < kTable; ++i) out[i * 2] = im[i];
+        out[kTable * 2] = out[0];
+    }
+
+    // every reader walks through a crossfade of the two tables; loudness and morph move linearly over the block
+    void readTables(float (&acc)[2][32][4], int n, double hz, float target, float toMorph, float shimmer) {
+        const float rise = (target - lastLevel) / n, turn = (toMorph - morph) / n;
+        for (int r = 0; r < readers; ++r) {
+            const float wave_ = driftCents > 0 ? wave(float(driftRate[r] * t) + drift[r]) : 0.f;
+            const float wander = 1 + .00058f * driftCents * wave_;
+            const float amount = 1 + shimmer * wave(float(driftRate[r] * 1.7 * t) + drift[r] * 2);
+            const uint32_t step = (uint32_t)(std::min(hz * ratio[r] * wander / sr, .45) * 4294967296.0);
+            uint32_t at = phase[r];
+            float level_ = lastLevel, w = morph;
+            const float gl = readerLeft[r] * amount, gr = readerRight[r] * amount;
+            for (int k = 0; k < n; ++k) {
+                const float* c = pairs + (at >> 21) * 2;                  // 11 bits: kTable entries
+                const float frac = (float)(int)(at & 0x1fffffu) * (1.f / 2097152.f);
+                const float one = c[0] + (c[2] - c[0]) * frac, two = c[1] + (c[3] - c[1]) * frac;
+                const float y = (one + (two - one) * w) * level_;
+                acc[0][k][r & 3] += y * gl;
+                acc[1][k][r & 3] += y * gr;
+                level_ += rise; w += turn; at += step;
+            }
+            phase[r] = at;
+        }
+        lastLevel = target;
+        morph = toMorph;
     }
 
     void renderTable(float* left, float* right, int n, int f, float x, float g, double pitch) {
         const float target = g * (envelope[f] * (1 - x) + envelope[f + 1] * x);
         float loud = target * partialSum;
         float acc[2][32][4] = {};
-        const double hz = 440.0 * std::pow(2.0, (note - 69) / 12.0) * pitch / base;
-        for (int r = 0; r < readers; ++r) {
-            const float step = (float)(std::min(hz * ratio[r], sr * .45) * kTable / sr);
-            float at = phase[r], level_ = lastLevel;
-            const float rise = (target - lastLevel) / n;
+        const double hz = noteHz * pitch / base;
+        // from the onset colour to the steady one in about a second, then a slow breathing between them
+        const float toMorph = std::max(0.f, 1 - float(t) / .9f) * .8f + .14f * (.5f + wave(float(.23 * t) + drift[0]));
+        readTables(acc, n, hz, target, toMorph, .07f);
+        if (bow > 0) {                                  // rosin: noise that follows the waveform, not a hiss on top
             for (int k = 0; k < n; ++k) {
-                const int i = (int)at;
-                const float y = (table[i] + (table[i + 1] - table[i]) * (at - (float)i)) * level_;
-                acc[0][k][r & 3] += y * readerLeft[r];
-                acc[1][k][r & 3] += y * readerRight[r];
-                level_ += rise; at += step;
-                if (at >= kTable) at -= kTable;
+                const float white = random();
+                bowLow += .4f * (white - bowLow); bowHigh += .06f * (white - bowHigh);
+                const float rough = (bowLow - bowHigh) * 3 * bow;
+                for (int c = 0; c < 2; ++c) acc[c][k][0] += (acc[c][k][0] + acc[c][k][1] + acc[c][k][2] + acc[c][k][3]) * rough;
             }
-            phase[r] = at;
         }
-        lastLevel = target;
         addNoise(acc, n, f, x, g * noiseScale, loud);
         finish(left, right, n, acc, loud);
+    }
+
+    // ------------------------------------------------------------ designed synth sounds
+    static float cycle(Wave wave_, int h) {
+        switch (wave_) {
+        case Wave::Saw: return 1.f / h;
+        case Wave::Square: return h & 1 ? 1.f / h : 0.f;
+        case Wave::Pulse: return std::fabs(std::sin(3.14159265f * h * .22f)) / h;
+        case Wave::Triangle: return h & 1 ? 1.f / (h * h) : 0.f;
+        case Wave::Voice: return 1.f / h;
+        case Wave::Glass: return h == 1 ? 1.f : h == 3 ? .45f : h == 5 ? .22f : h == 8 ? .12f : h == 13 ? .08f : 0.f;
+        case Wave::Bell: return h == 1 ? 1.f : h == 4 ? .5f : h == 7 ? .3f : h == 11 ? .2f : h == 17 ? .1f : 0.f;
+        }
+        return 0;
+    }
+
+    void designTable(float* out, const float* angle, double cutoff, int top) {
+        float harmonic[kTable / 2] = {};
+        float power = 0;
+        for (int h = 1; h <= top; ++h) {
+            const double f = h * noteHz;
+            const float rel = float(f / cutoff), r4 = rel * rel * rel * rel;
+            float a = cycle(design->wave, h) / std::sqrt(1 + r4 * r4);          // four pole low pass
+            const float near = std::log2(rel) / .22f;
+            a *= 1 + design->resonance * 2.5f * std::exp(-near * near);
+            if (design->wave == Wave::Voice) {                                  // the vowel "ah"
+                auto formant = [f](double at, double wide) { const double d = (f - at) / wide; return (float)std::exp(-d * d); };
+                a *= .08f + 2.2f * formant(750, 160) + 1.5f * formant(1150, 180) + .7f * formant(2700, 300);
+            }
+            if (var.tilt != 0) a *= tiltGain(f, noteHz);
+            harmonic[h] = a; power += a * a * .5f;
+        }
+        const float level_ = power > 0 ? .2f / std::sqrt(power) : 0.f;
+        for (int h = 1; h <= top; ++h) harmonic[h] *= level_;
+        makeTable(out, harmonic, angle, top);
+    }
+
+    void renderDesign(float* left, float* right, int n, double bend, double modWheel) {
+        const Design& d = *design;
+        const float now = float(t + n / sr), attack = std::max(d.attack, var.attack);
+        float env = attack > 0 ? std::min(1.f, now / attack) : 1.f;
+        if (now > attack) env = d.sustain + (1 - d.sustain) * std::exp(-4.f * var.decay * (now - attack) / d.decay);
+        if (d.echo > 0 && now > d.echo) env *= std::pow(.62f, std::floor(now / d.echo)) * (1 + 2.f * std::exp(-14 * std::fmod(now, d.echo))) ;
+        if (!held && !sustained) releaseGain *= float(std::exp(-6.9 * n / (d.release * var.release * sr)));
+        const float target = gain * releaseGain * env;
+
+        float bright = std::exp(-now / d.filterDecay);
+        if (d.sweepDepth > 0) bright = std::clamp(bright * (1 - d.sweepDepth) + d.sweepDepth * (.5f + 4 * wave(float(d.sweep * t) - .25f) * .125f), 0.f, 1.f);
+        const double depth = d.vibratoCents * std::min(1.0, std::max(0.0, t - .2) * 2.0) + modWheel * 35;
+        const double vib = std::sin(6.283185307179586 * (d.vibratoRate > 0 ? d.vibratoRate : 5.3) * t);
+        const double hz = noteHz * bend * var.pitch * std::pow(2.0, depth * vib / 1200.0);
+
+        float acc[2][32][4] = {};
+        readTables(acc, n, hz, target, bright, .03f);                   // table = dark, second = bright
+        float loud = target * .2f * readers;
+        const float hiss = d.noise * target * (d.noiseDecay > 0 ? std::exp(-now / d.noiseDecay) : 1.f);
+        if (hiss > kInaudible) {
+            const float k = float(std::min(.9, 6.283185307179586 * d.noiseHz / sr));
+            for (int i = 0; i < n; ++i) {
+                bowLow += k * (random() - bowLow); bowHigh += k * .25f * (bowLow - bowHigh);
+                const float y = (bowLow - bowHigh) * hiss;
+                acc[0][i][0] += y; acc[1][i][0] += y;
+            }
+        }
+        if (now < attack + .02f) loud = 1;                              // still rising: do not drop the voice
+        finish(left, right, n, acc, loud);
+    }
+
+public:
+    void startDesign(int ch, int n, int velocity, const Design& d, int prog, uint64_t stamp, const Variation& v = {}) {
+        channel = ch; note = n; program = prog; age = stamp; design = &d; var = v; patch = nullptr;
+        active = held = true; sustained = dying = false; t = 0; releaseGain = 1; fade = 1; level = 1;
+        rng = (uint32_t)stamp * 2654435761u | 1u;
+        noteHz = 440.0 * std::pow(2.0, (n - 69) / 12.0);
+        gain = std::pow(velocity / 127.f, 1.5f) * 1.3f * var.gain;
+        bowLow = bowHigh = 0; lastLevel = 0; driftCents = 1.5f;
+        const int top = std::clamp((int)(15000.0 / noteHz), 1, kTable / 2 - 1);
+        float angle[kTable / 2];
+        // saw, square and pulse keep their shape (aligned phases); the rest gets random ones
+        const bool aligned = d.wave == Wave::Saw || d.wave == Wave::Square || d.wave == Wave::Pulse;
+        for (int h = 1; h <= top; ++h) angle[h] = aligned ? 0.f : 6.2831853f * random();
+        const double harder = .45 + .55 * velocity / 127.0;             // soft playing is duller
+        designTable(pairs, angle, std::max(noteHz * 1.5, d.dark * harder), top);
+        designTable(pairs + 1, angle, std::max(noteHz * 2.0, d.bright * harder), top);
+        morph = 1;
+
+        readers = 0;
+        auto add = [&](float r, float amount, float place) {
+            if (readers >= 6 || amount <= 0) return;
+            ratio[readers] = r; random(); phase[readers] = rng;
+            readerLeft[readers] = amount * (1 - place); readerRight[readers] = amount * (1 + place);
+            drift[readers] = 3.14159f * random(); driftRate[readers] = .2f + .4f * std::fabs(random());
+            ++readers;
+        };
+        const int u = std::clamp(d.unison, 1, 4);
+        for (int r = 0; r < u; ++r) {
+            const float side = u == 1 ? 0.f : r * 2.f / (u - 1) - 1;
+            add(std::pow(2.f, side * d.detune * .5f / 1200), 1 / std::sqrt((float)u), .8f * d.width * side);
+        }
+        add(d.interval, d.intervalLevel, -.4f * d.width);
+        add(.5f, d.sub, 0);
+    }
+
+private:
+    float tiltGain(double hz, double reference) const {
+        return std::clamp((float)std::pow(std::max(.25, hz / reference), var.tilt / 6.02), .08f, 4.f);
     }
 
     void finish(float* left, float* right, int n, float (&acc)[2][32][4], float loud) {
@@ -291,7 +484,7 @@ private:
             if (dying) fade = std::max(0.f, fade - fadeStep);
             const float l = (acc[0][k][0] + acc[0][k][1] + acc[0][k][2] + acc[0][k][3]) * fade;
             const float r = (acc[1][k][0] + acc[1][k][1] + acc[1][k][2] + acc[1][k][3]) * fade;
-            left[k] += l; right[k] += r;
+            left[k] += l * std::min(1.f, 1 - var.pan); right[k] += r * std::min(1.f, 1 + var.pan);
             peak = std::max(peak, std::fabs(l) + std::fabs(r));
         }
         level = std::max(peak, level * .9f);
@@ -328,6 +521,10 @@ private:
         x2 = n > 1 ? white[n - 2] : x1; x1 = white[n - 1];
     }
     const SpecPatch* patch = nullptr;
+    const Design* design = nullptr;
+    Variation var;
+    double noteHz = 440;
+    float shape[kMaxPartials], bankNorm[kBands];
     const SpecNote *a = nullptr, *b = nullptr, *main = nullptr;
     double sr = 48000, t = 0, base = 1;
     float gain = 1, mix = 0, releaseGain = 1, fade = 1, fadeStep = 0, x1 = 0, x2 = 0;

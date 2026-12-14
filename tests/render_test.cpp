@@ -55,6 +55,27 @@ int main(int argc, char** argv) {
         const float peak = render(*synth, .3, rec);
         if (peak < .01f) { ++failures; std::printf("silent drum %d (%f)\n", n, peak); }
     }
+    // every variation of every program sounds and ends; 8 variations x 128 programs
+    for (const auto& kind : kKinds)
+        for (int p = 0; p < 128; ++p) {
+            fresh(*synth, SR); synth->controller(0, 0, kind.bank); synth->programChange(0, p); synth->noteOn(0, 60, 100);
+            const float peak = render(*synth, p == 119 ? 2.0 : 0.6);
+            if (peak < .006f) { ++failures; std::printf("silent: %d variation %d (%f)\n", p, kind.bank, peak); }
+            synth->noteOff(0, 60);
+            if (p % 8 == 0) { render(*synth, 14); if (render(*synth, .2) > .002f) { ++failures; std::printf("stuck: %d variation %d\n", p, kind.bank); } }
+        }
+    // repeated drum hits take turns between recordings, in every kit
+    for (int kit : {0, 16, 32, 48}) {
+        fresh(*synth, SR); synth->programChange(9, kit);
+        for (int hit = 0; hit < 12; ++hit) { synth->noteOn(9, 38, 100); if (render(*synth, .1) < .01f) { ++failures; std::printf("silent snare, kit %d\n", kit); } }
+    }
+    // playing noises: guitar lines with releases and position changes
+    {
+        fresh(*synth, SR); synth->programChange(0, 25);
+        for (int i = 0; i < 60; ++i) { const int n = 45 + i * 7 % 23; synth->noteOn(0, n, 100); render(*synth, .2); synth->noteOff(0, n); render(*synth, .05); }
+        render(*synth, 14);
+        if (render(*synth, .2) > .002f || synth->activeVoices() > 0) { ++failures; std::puts("guitar noises stuck"); }
+    }
     // every piano key must sing: still audible 300 ms after the strike
     for (int program = 0; program < 3; ++program) for (int n = 0; n < 128; ++n) {
         fresh(*synth, SR); synth->programChange(0, program); synth->controller(0, 91, 0); synth->tone.resonance = synth->tone.space = 0;

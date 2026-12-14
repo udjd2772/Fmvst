@@ -4,7 +4,8 @@
 #include "Effects.h"
 #include "../piano/Piano.h"
 #include "../spectral/Spectral.h"
-#include "../bank/Loudness.h"
+#include "../bank/Variations.h"
+#include "Designs.h"
 #include <array>
 
 namespace fmvst {
@@ -19,14 +20,14 @@ public:
     // Keeps programs and controllers, so a host restarting audio does not change the sounds.
     void prepare(double newRate) {
         rate = newRate;
-        for (auto& v : voices) v.prepare(rate);
         for (auto& v : piano) v.prepare(rate);
         for (auto& d : drums) d.prepare(rate);
         for (auto& v : spec) v.prepare(rate);
         prepareSympathetic();
         chorus.prepare(rate); reverb.prepare(rate);
         hall.prepare(rate, 4.2, 3200);             // long, dark tail for the concert piano
-        limit = 0; tick = 0;
+        limit = 0; tick = 0; clock = 0;
+        for (int i = 0; i < 16; ++i) parts[(size_t)i].struck = parts[(size_t)i].quiet = -1;
         release = (float)std::exp(-1.0 / (.12 * rate));
     }
 
@@ -38,41 +39,56 @@ public:
     void noteOn(int ch, int note, int velocity) {
         if (velocity <= 0) { noteOff(ch, note); return; }
         ++stamp;
-        if (ch == 9) {
-            if (note == 42 || note == 44 || note == 46) {        // hi-hat choke group
-                for (auto& d : drums) if (d.active && d.note == 46) d.stop();
-                for (auto& v : spec) if (v.active && v.channel == 9 && v.note == 46) v.kill();
-            }
-            if (const SpecPatch* sample = spectralDrum(note)) {
-                makeRoom();
-                slot(spec).start(ch, note, velocity, *sample, -1, stamp);
-            } else if (note >= 35 && note <= 81) {
-                makeRoom();
-                slot(drums).start(note, velocity, stamp);
-            }
-        } else if (parts[ch].program <= 2) {
+        if (ch == 9) { drumOn(note, velocity); return; }
+        const int program = parts[ch].program;
+        const Kind& kind = kindOf(parts[ch].bank);
+        slide(ch, program, note);
+        const int struck = std::clamp((int)std::lround(velocity * kind.velocity), 1, 127);
+        parts[ch].velocity[(size_t)note] = (uint8_t)struck;
+        if (program <= 2) {
             for (auto& v : piano) if (v.active && v.channel == ch && v.note == note) v.retrigger();
+            PianoTone voiced = tone;              // the piano takes a variation through its voicing
+            voiced.brightness = std::clamp(voiced.brightness + .13f * kind.voice.tilt, 0.f, 1.f);
+            voiced.warmth = std::clamp(voiced.warmth - .08f * kind.voice.tilt, 0.f, 1.f);
+            voiced.space = std::clamp(voiced.space + kind.reverb, 0.f, 1.f);
+            if (kind.voice.release > 1) voiced.resonance = std::min(1.f, voiced.resonance + .3f);
             makeRoom();
-            slot(piano).start(ch, note, velocity, tone, stamp, parts[ch].program);
-        } else if (const SpecPatch* patch = spectralPatch(parts[ch].program)) {
-            for (auto& v : spec) if (v.active && v.channel == ch && v.note == note) { v.held = v.sustained = false; }
-            makeRoom();
-            slot(spec).start(ch, note, velocity, *patch, parts[ch].program, stamp);
-        } else {
-            for (auto& v : voices) if (v.active && v.channel == ch && v.note == note) { v.held = v.sustained = false; }
-            makeRoom();
-            slot(voices).start(ch, note, velocity, gmPatch(parts[ch].program), stamp);
+            slot(piano).start(ch, note, struck, voiced, stamp, program);
+            if (kind.layer > 0) {                 // pianos have one voice per key: the layer is a second hammer
+                const int other = note + (kind.layerRatio > 1.5f ? 12 : 0);
+                if (other != note && other < 128) {
+                    makeRoom();
+                    slot(piano).start(ch, other, std::max(1, (int)(struck * .6f)), voiced, stamp + 1, program);
+                }
+            }
+            return;
+        }
+        for (auto& v : spec) if (v.active && v.channel == ch && v.note == note) { v.held = v.sustained = false; }
+        startVoice(ch, note, struck, program, kind.voice);
+        if (kind.layer > 0) {
+            Variation extra = kind.voice;
+            extra.pitch = kind.layerRatio; extra.pan = kind.layerPan; extra.gain = kind.layer;
+            ++stamp;
+            startVoice(ch, note, struck, program, extra);
         }
     }
 
     void noteOff(int ch, int note) {
         if (ch == 9) return;
-        for (auto& v : voices)
-            if (v.active && v.held && v.channel == ch && v.note == note) { v.sustained = parts[ch].pedal; v.release(); }
         for (auto& v : piano)
             if (v.active && v.held && v.channel == ch && v.note == note) { v.sustained = parts[ch].pedal; v.release(); }
+        bool released = false;
         for (auto& v : spec)
-            if (v.active && v.held && v.channel == ch && v.note == note) { v.sustained = parts[ch].pedal; v.release(); }
+            if (v.active && v.held && v.channel == ch && v.note == note) {
+                v.sustained = parts[ch].pedal; v.release(); released = v.level > .004f;
+            }
+        parts[ch].quiet = clock;
+        // the finger leaving a string, the jack falling back onto it
+        const int program = parts[ch].program;
+        const SpecPatch* noise = program >= 24 && program <= 31 ? &kGuitarRelease
+                               : program >= 32 && program <= 37 ? &kBassRelease
+                               : program == 6 || program == 7 ? &kKeyRelease : nullptr;
+        if (noise && released && !parts[ch].pedal) playNoise(ch, *noise, parts[ch].velocity[(size_t)note]);
     }
 
     void programChange(int ch, int program) { parts[ch].program = program & 127; }
@@ -81,7 +97,6 @@ public:
 
     int activeVoices() const {
         int n = 0;
-        for (const auto& v : voices) n += v.active && !v.dying;
         for (const auto& v : piano) n += v.active && !v.dying;
         for (const auto& v : drums) n += v.active && !v.dying;
         for (const auto& v : spec) n += v.active && !v.dying;
@@ -92,6 +107,7 @@ public:
         auto& p = parts[ch];
         const float x = value / 127.f;
         switch (cc) {
+        case 0: p.bank = value; break;
         case 1: p.mod = x; break;
         case 7: p.volume = x; break;
         case 10: p.pan = x; break;
@@ -105,7 +121,6 @@ public:
         case 64:
             p.pedal = value >= 64;
             if (!p.pedal) {
-                for (auto& v : voices) if (v.channel == ch) v.sustained = false;
                 for (auto& v : piano) if (v.channel == ch) v.sustained = false;
                 for (auto& v : spec) if (v.channel == ch) v.sustained = false;
             }
@@ -114,14 +129,12 @@ public:
             for (auto& v : spec) if (v.channel == ch) v.kill();
             if (ch == 9) for (auto& d : drums) d.kill();
             else {
-                for (auto& v : voices) if (v.channel == ch) v.kill();
                 for (auto& v : piano) if (v.channel == ch) v.kill();
                 prepareSympathetic();
             }
             break;
         case 121: p.mod = 0; p.expression = 1; p.wheel = 0; p.rpnMsb = p.rpnLsb = 127; updateBend(ch); controller(ch, 64, 0); break;
         case 123:
-            for (auto& v : voices) if (v.channel == ch) { v.held = false; v.sustained = false; }
             for (auto& v : piano) if (v.channel == ch) { v.held = false; v.sustained = false; }
             for (auto& v : spec) if (v.channel == ch) { v.held = false; v.sustained = false; }
             break;
@@ -141,9 +154,66 @@ private:
     struct Part {
         int program = 0, range = 2, rpnMsb = 127, rpnLsb = 127;
         bool pedal = false;
+        int bank = 0, last = -100;               // bank select; the key played before, for the sliding hand
+        long long struck = -1, quiet = -1;       // sample times of the latest note on and note off
+        std::array<uint8_t, 128> velocity {};
         double wheel = 0, bend = 1;
         float mod = 0, volume = 100 / 127.f, expression = 1, pan = .5f, reverb = 0, chorus = 0;
     };
+
+    void drumOn(int note, int velocity) {
+        // kits (program change on channel 10): 8 room, 16 power, 32 jazz, 48 orchestra
+        if (note == 42 || note == 44 || note == 46) {        // hi-hat choke group
+            for (auto& d : drums) if (d.active && d.note == 46) d.stop();
+            for (auto& v : spec) if (v.active && v.channel == 9 && v.note == 46) v.kill();
+        }
+        if (const SpecPatch* sample = spectralDrum(note)) {
+            Variation kit;
+            const int program = parts[9].program;
+            const bool low = note == 35 || note == 36 || note == 38 || note == 40 || (note >= 41 && note <= 50 && note % 2 == 1) || note == 48 || note == 50;
+            if (program >= 16 && program < 24 && low) { kit.gain = 1.25f; kit.pitch = .92f; kit.decay = .75f; }
+            else if (program >= 32 && program < 40) { kit.tilt = -1.5f; kit.gain = .85f; if (low) kit.pitch = 1.07f; }
+            else if (program >= 48 && program < 56 && low) { kit.pitch = .9f; kit.decay = .65f; }
+            makeRoom();
+            auto& voice = slot(spec);
+            voice.start(9, note, velocity, *sample, -1, stamp, kit, nextRound[(size_t)note]++);
+        } else if (note >= 35 && note <= 81) {
+            makeRoom();
+            slot(drums).start(note, velocity, stamp);
+        }
+    }
+
+    void startVoice(int ch, int note, int velocity, int program, const Variation& variation) {
+        if (const Design* design = designFor(program)) {
+            makeRoom();
+            slot(spec).startDesign(ch, note, velocity, *design, program, stamp, variation);
+        } else if (const SpecPatch* patch = spectralPatch(program)) {
+            makeRoom();
+            slot(spec).start(ch, note, velocity, *patch, program, stamp, variation);
+        }
+    }
+
+    // A very short extra voice without a key of its own.
+    void playNoise(int ch, const SpecPatch& noise, int velocity) {
+        makeRoom();
+        ++stamp;
+        auto& v = slot(spec);
+        v.start(ch, 60, std::max(20, velocity), noise, -1, stamp, {}, noiseRound++);
+        v.note = -1; v.held = false;
+    }
+
+    // Guitar and bass: moving the hand to another position sometimes squeaks along the wound strings.
+    void slide(int ch, int program, int note) {
+        auto& p = parts[ch];
+        const bool guitar = program >= 24 && program <= 28, bass = program >= 33 && program <= 35;
+        const int jump = std::abs(note - p.last);
+        const bool apart = p.struck >= 0 && clock - p.struck > (long long)(.12 * rate);     // not inside a chord
+        const bool soon = p.quiet >= 0 && clock - p.quiet < (long long)(.6 * rate);
+        if ((guitar || bass) && apart && soon && jump >= 3 && jump <= 14 && (stamp * 2654435761u >> 16) % 5 == 0)
+            playNoise(ch, guitar ? kGuitarSlide : kBassSlide, 70);
+        p.last = note;
+        p.struck = clock;
+    }
 
     void chunk(float* left, float* right, int n) {
         float l[kChunk] = {}, r[kChunk] = {}, cs[kChunk] = {}, rs[kChunk] = {}, mono[kChunk];
@@ -163,12 +233,6 @@ private:
                 cs[k] += send * c; rs[k] += send * v;
             }
         };
-        for (auto& v : voices) if (v.active) {
-            const auto& p = parts[v.channel];
-            const int program = (int)(v.patch - &gmPatch(0));
-            v.render(mono, n, p.bend, p.mod);
-            mix(v.channel, kProgramGain[program], v.patch->chorus, v.patch->reverb);
-        }
         for (auto& d : drums) if (d.active) {
             for (int k = 0; k < n; ++k) mono[k] = d.active ? d.render() : 0.f;
             mix(9, 1.f, 0, .12f);
@@ -180,7 +244,9 @@ private:
             v.render(a, b, n, p.bend, p.mod);
             const float g = p.volume * p.volume * p.expression * p.expression;
             const float gl = g * std::min(1.f, 2 - 2 * p.pan), gr = g * std::min(1.f, 2 * p.pan);
-            const float room = std::min(1.f, (v.channel == 9 ? .10f : .16f) + p.reverb), ch = p.chorus;
+            const Kind& kind = kindOf(v.channel == 9 ? 0 : p.bank);
+            const float room = std::min(1.f, (v.channel == 9 ? (p.program >= 8 && p.program < 16 ? .32f : .10f) : .16f) + p.reverb + kind.reverb);
+            const float ch = std::min(1.f, p.chorus + kind.chorus);
             for (int k = 0; k < n; ++k) {
                 const float x = a[k] * gl, y = b[k] * gr;
                 l[k] += x; r[k] += y;
@@ -188,6 +254,7 @@ private:
             }
         }
 
+        clock += n;
         if (tick++ % 4 == 0) updateDampers();
         // piano buses: 0 concert, 1 bright (own strings and room send), 2 CP80 (dry stage piano)
         float pl[3][kChunk] = {}, pr[3][kChunk] = {}, send[3] = {0, 0, 0}, hs[kChunk] = {}, chorusSend = 0;
@@ -225,15 +292,14 @@ private:
     void makeRoom() {
         if (activeVoices() < kPolyphony) return;
         float best = 1e30f;
-        PianoVoice* p = nullptr; Voice* v = nullptr; DrumVoice* d = nullptr; SpecVoice* q = nullptr;
+        PianoVoice* p = nullptr; DrumVoice* d = nullptr; SpecVoice* q = nullptr;
         auto score = [this](float level, uint64_t age, bool ringing) {
             return (level + 1e-5f) * (ringing ? 4.f : 1.f) / (1.f + .002f * (float)(stamp - age));
         };
-        for (auto& x : piano) if (x.active && !x.dying) { const float s = score(x.level, x.age, x.held); if (s < best) { best = s; p = &x; v = nullptr; d = nullptr; } }
-        for (auto& x : voices) if (x.active && !x.dying) { const float s = score(x.level, x.age, x.held); if (s < best) { best = s; v = &x; p = nullptr; d = nullptr; } }
-        for (auto& x : drums) if (x.active && !x.dying) { const float s = score(x.level, x.age, false); if (s < best) { best = s; d = &x; p = nullptr; v = nullptr; } }
-        for (auto& x : spec) if (x.active && !x.dying) { const float s = score(x.level, x.age, x.held); if (s < best) { best = s; q = &x; p = nullptr; v = nullptr; d = nullptr; } }
-        if (q) q->kill(); else if (p) p->kill(); else if (v) v->kill(); else if (d) d->kill();
+        for (auto& x : piano) if (x.active && !x.dying) { const float s = score(x.level, x.age, x.held); if (s < best) { best = s; p = &x; d = nullptr; } }
+        for (auto& x : drums) if (x.active && !x.dying) { const float s = score(x.level, x.age, false); if (s < best) { best = s; d = &x; p = nullptr; } }
+        for (auto& x : spec) if (x.active && !x.dying) { const float s = score(x.level, x.age, x.held); if (s < best) { best = s; q = &x; p = nullptr; d = nullptr; } }
+        if (q) q->kill(); else if (p) p->kill(); else if (d) d->kill();
     }
 
     template <class Pool> static typename Pool::value_type& slot(Pool& pool) {
@@ -261,7 +327,6 @@ private:
 
     void updateBend(int ch) { parts[ch].bend = std::pow(2.0, parts[ch].wheel * parts[ch].range / 12.0); }
 
-    std::array<Voice, kSlots> voices;
     std::array<PianoVoice, kSlots> piano;
     std::array<SpecVoice, kSlots> spec;
     std::array<DrumVoice, kDrumSlots> drums;
@@ -270,6 +335,9 @@ private:
     Chorus chorus;
     Reverb reverb, hall;
     uint64_t stamp = 0;
+    long long clock = 0;
+    std::array<int, 128> nextRound {};
+    int noiseRound = 0;
     unsigned tick = 0;
     float limit = 0, release = .9998f;
     double rate = 48000;

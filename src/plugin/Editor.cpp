@@ -6,6 +6,10 @@ FmvstEditor::FmvstEditor(FmvstProcessor& p)
         sounds.addItem(juce::String(i + 1) + "  " + processor.getProgramName(i), i + 1);
     sounds.onChange = [this] { processor.setCurrentProgram(sounds.getSelectedId() - 1); };
     addAndMakeVisible(sounds);
+    for (int i = 0; i < fmvst::kKindCount; ++i)
+        variations.addItem(juce::String(fmvst::kKinds[i].bank) + "  " + fmvst::kKinds[i].name, i + 1);
+    variations.onChange = [this] { processor.setBank(fmvst::kKinds[juce::jmax(0, variations.getSelectedId() - 1)].bank); };
+    addAndMakeVisible(variations);
     addAndMakeVisible(keyboard);
     const char* names[4] = {"Brightness", "Warmth", "Resonance", "Space"};
     for (size_t i = 0; i < 4; ++i) {
@@ -26,7 +30,10 @@ void FmvstEditor::paint(juce::Graphics& g) { g.fillAll(juce::Colour(0xff1c1f26))
 
 void FmvstEditor::resized() {
     auto area = getLocalBounds().reduced(10);
-    sounds.setBounds(area.removeFromTop(30).removeFromLeft(280));
+    auto top = area.removeFromTop(30);
+    sounds.setBounds(top.removeFromLeft(280));
+    top.removeFromLeft(8);
+    variations.setBounds(top.removeFromLeft(160));
     area.removeFromTop(6);
     auto row = area.removeFromTop(90);
     for (size_t i = 0; i < 4; ++i) {   // piano controls, applied from the next note
@@ -40,4 +47,5 @@ void FmvstEditor::resized() {
 
 void FmvstEditor::timerCallback() {
     sounds.setSelectedId(processor.getCurrentProgram() + 1, juce::dontSendNotification);
+    variations.setSelectedId((int)(&fmvst::kindOf(processor.getBank()) - fmvst::kKinds) + 1, juce::dontSendNotification);
 }

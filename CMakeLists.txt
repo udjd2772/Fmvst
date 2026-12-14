@@ -27,8 +27,6 @@ add_executable(piano_probe tests/piano_probe.cpp)
 target_link_libraries(piano_probe PRIVATE fmvst_bank)
 add_executable(probe tools/probe.cpp)
 target_link_libraries(probe PRIVATE fmvst_bank)
-add_executable(level_bank tools/level_bank.cpp)
-target_link_libraries(level_bank PRIVATE fmvst_bank)
 
 
 if(FMVST_BUILD_PLUGIN)
