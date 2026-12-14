@@ -80,7 +80,8 @@ public:
             if (h <= 3) {                          // singing top octaves instead of a click
                 t1 = std::max(t1, .12f);
                 t2 = std::max(t2, (1.6f - 1.1f * treble) / h);
-                if (h == 1) a2 = std::max(a2, a1 * (.25f + .35f * treble));
+                // program 1 keeps the measured decay below the treble: a held-up fundamental there sounds like a harp
+                if (h == 1) a2 = std::max(a2, a1 * (concert ? .6f * treble : .25f + .35f * treble));
             }
             if (h == 1 && treble > 0) {            // keep the top keys pitched, not percussive
                 a1 = std::max(a1, .06f * treble * soft);
@@ -298,10 +299,11 @@ private:
         auto bump = [hz](float centre, float octaves) { const float x = std::log2(hz / centre) / octaves; return std::exp(-x * x); };
         if (concert) {
             const float above = std::max(0.f, std::log2(hz / 1100));
-            const float db = (3.5f + (tone.warmth - .5f) * 8) * bump(150, 1.5f)
+            const float db = 3.5f                                             // make-up level
+                           + (1.f + (tone.warmth - .5f) * 8) * bump(150, 1.5f)
                            + 1.f * bump(700, .8f)                       // keeps the note defined
-                           - 2.f * bump(2600, .9f)                      // the wiry region
-                           - std::min(18.f, (3.5f - (tone.brightness - .5f) * 7) * above);
+                           - 1.f * bump(2600, .9f)                      // the wiry region
+                           - std::min(18.f, (2.f - (tone.brightness - .5f) * 7) * above);
             return std::pow(10.f, db / 20);
         }
         const float db = (1.5f + (tone.warmth - .5f) * 8) * bump(200, 1.6f)

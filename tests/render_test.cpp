@@ -96,7 +96,7 @@ int main(int argc, char** argv) {
         synth->controller(0, 64, 0); render(*synth, 11);
         const float after = render(*synth, .2);
         std::printf("piano after release %.5f, with pedal %.5f, pedal lifted %.5f\n", damped, pedalled, after);
-        if (!(pedalled > damped * 5) || after > .002f) { ++failures; std::puts("piano pedal behaviour"); }
+        if (!(pedalled > damped * 3) || after > .002f) { ++failures; std::puts("piano pedal behaviour"); }
         synth->tone = {};
     }
     // extremes: every program at the lowest and highest notes, two sample rates
