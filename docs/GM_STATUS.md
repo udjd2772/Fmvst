@@ -150,3 +150,4 @@
 | gm010-v2 | Glockenspiel | 0.2 | 1.0 |
 | gm011-v2 | Music box | 0.1 | 0.7 |
 | gm012-v2 | Vibraphone | 0.0 | 0.2 |
+| gm013-v2 | Marimba | 0.2 | 0.4 |
