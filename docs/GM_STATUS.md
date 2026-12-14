@@ -119,3 +119,4 @@
 | gm114 | Agogo bells | 4.1 | 1.9 |
 | gm115 | Steel drum | 0.6 | 0.7 |
 | gm116 | Woodblock | 4.7 | 3.9 |
+| gm117 | Taiko drum | 3.8 | 1.4 |
