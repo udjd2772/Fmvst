@@ -257,3 +257,4 @@
 | gm126-v2 | Helicopter | 3.4 | 8.4 |
 | gm127-v2 | Applause | 2.6 | 2.2 |
 | gm128-v2 | Gunshot | 2.7 | 2.8 |
+| gm-drums-v4 | Drum kit | 3.0 | 2.8 |
