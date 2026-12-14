@@ -134,3 +134,4 @@
 | gm025-v2 | Nylon classical guitar | 0.3 | 0.7 |
 | gm026-v2 | Steel acoustic guitar | 0.7 | 5.8 |
 | gm027-v2 | Jazz archtop guitar | 0.9 | 6.1 |
+| gm028-v2 | Clean electric guitar | 1.5 | 4.5 |
