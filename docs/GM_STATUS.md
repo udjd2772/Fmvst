@@ -260,3 +260,4 @@
 | gm-drums-v4 | Drum kit | 3.0 | 2.8 |
 | gm004-v3 | Honky-tonk upright | 1.6 | 4.3 |
 | gm005-v3 | Rhodes electric piano | 0.0 | 1.0 |
+| gm007-v3 | French harpsichord | 1.5 | 1.8 |
