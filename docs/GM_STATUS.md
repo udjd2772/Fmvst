@@ -21,3 +21,4 @@
 | gm016 | Hammered dulcimer | 1.2 | 2.8 |
 | gm017 | Hammond drawbar organ | 5.1 | 3.5 |
 | gm018 | Percussive organ | 7.9 | 0.9 |
+| gm019 | Rock organ with rotary | 6.9 | 2.6 |
