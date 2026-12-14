@@ -307,3 +307,4 @@
 | gm031-v4 | Distortion guitar | 1.0 | 1.3 |
 | gm032-v4 | Guitar harmonics | 4.0 | 4.8 |
 | gm033-v4 | Upright acoustic bass | 0.9 | 4.2 |
+| gm034-v4 | Fingered electric bass | 0.4 | 0.6 |
