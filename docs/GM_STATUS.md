@@ -180,3 +180,4 @@
 | gm047-v2 | Concert harp | 0.5 | 2.2 |
 | gm048-v2 | Timpani | 3.4 | 1.9 |
 | gm049-v2 | String ensemble | 0.9 | 2.4 |
+| gm050-v2 | Slow string ensemble | 1.4 | 2.8 |
