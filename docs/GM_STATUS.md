@@ -125,3 +125,4 @@
 | gm120 | Reverse cymbal | 1.4 | 10.4 |
 | gm121 | Guitar fret noise | 4.1 | 3.8 |
 | gm122 | Breath noise | 5.4 | 2.5 |
+| gm123 | Seashore | 3.6 | 2.5 |
