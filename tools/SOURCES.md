@@ -14,7 +14,7 @@
 | [Meta Open Sound](https://github.com/facebookincubator/Meta-open-sound) | 25·26번 | CC0 |
 | [FreePats](https://freepats.zenvoid.org/): Spanish Classical Guitar, FSBS Electric Guitar, YR Bass | 25·27·28·34·35번 | CC0 |
 | [Karoryfer](https://github.com/sfzinstruments): Shinyguitar, Emilyguitar, Meatbass, Pastabass, Growlybass, Weresax, Bear Sax | 27·28·33~35·66·68번 | CC0 |
-| [VCSL](https://github.com/sgossner/VCSL) Steinway B·Kawai 그랜드 | 1·2번 (기존 모델에 20% 혼합) | CC0 |
+| [VCSL](https://github.com/sgossner/VCSL) Steinway B·Kawai 그랜드 | 1·2번 (70% 혼합) | CC0 |
 | [jRhodes3d](https://github.com/sfzinstruments/jlearman.jRhodes3d), J. Learman | 5번 | 샘플 CC BY |
 | [Wurlitzer EP200](https://github.com/sfzinstruments/GregSullivan.E-Pianos), Greg Sullivan | 5번 | CC BY 3.0 |
 | Karoryfer [Black and Blue Basses](https://github.com/sfzinstruments/karoryfer.black-and-blue-basses), [Fashionbass](https://github.com/sfzinstruments/karoryfer.fashionbass), [Swagbass](https://github.com/sfzinstruments/karoryfer.swagbass) | 34·36~38번 | 각 저장소의 LICENSE |
