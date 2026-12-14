@@ -209,3 +209,4 @@
 | gm078-v2 | Shakuhachi | 2.1 | 2.8 |
 | gm079-v2 | Human whistle | 0.1 | 2.3 |
 | gm080-v2 | Ocarina | 0.0 | 0.9 |
+| gm081-v2 | Square lead synth | 0.4 | 2.5 |
