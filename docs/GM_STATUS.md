@@ -117,3 +117,4 @@
 | gm112 | Shehnai | 2.2 | 2.4 |
 | gm113 | Tinkle bell | 0.1 | 0.2 |
 | gm114 | Agogo bells | 4.1 | 1.9 |
+| gm115 | Steel drum | 0.6 | 0.7 |
