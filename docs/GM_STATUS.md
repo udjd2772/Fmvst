@@ -191,3 +191,4 @@
 | gm058-v2 | Tenor trombone | 4.8 | 1.1 |
 | gm059-v2 | Tuba | 2.4 | 0.8 |
 | gm060-v2 | Harmon muted trumpet | 7.8 | 3.1 |
+| gm061-v2 | French horn | 1.1 | 1.4 |
