@@ -198,3 +198,4 @@
 | gm065-v2 | Soprano saxophone | 1.2 | 1.6 |
 | gm067-v2 | Tenor saxophone | 1.2 | 0.4 |
 | gm069-v2 | Oboe | 8.1 | 1.2 |
+| gm070-v2 | English horn | 1.3 | 1.4 |
