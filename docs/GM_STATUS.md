@@ -267,3 +267,4 @@
 | gm013-v3 | Marimba | 0.2 | 0.4 |
 | gm014-v3 | Xylophone | 0.4 | 0.3 |
 | gm015-v3 | Tubular bells | 0.1 | 0.2 |
+| gm020-v3 | Pipe church organ | 1.3 | 3.3 |
