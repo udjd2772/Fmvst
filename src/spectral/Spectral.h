@@ -41,19 +41,26 @@ public:
 
     void prepare(double rate) {
         sr = rate; active = false;
-        for (int b = 0; b < kBands; ++b) {
-            const double ratio = std::pow((double)kBandHigh / kBandLow, 1.0 / (kBands - 1));
-            const double fc = std::min(kBandLow * std::pow(ratio, b), rate * .45), q = std::sqrt(ratio) / (ratio - 1);
-            const double om = 6.283185307179586 * fc / rate, alpha = std::sin(om) / (2 * q), a0 = 1 + alpha;
-            nb0[b] = float(alpha / a0); na1[b] = float(-2 * std::cos(om) / a0); na2[b] = float((1 - alpha) / a0);
-            // RMS of this filter driven by uniform white noise (variance 1/3), from its impulse response
-            double x1 = 0, x2 = 0, y1 = 0, y2 = 0, energy = 0;
-            for (int i = 0; i < 16000; ++i) {
-                const double x = i == 0 ? 1 : 0, y = nb0[b] * (x - x2) - na1[b] * y1 - na2[b] * y2;
-                x2 = x1; x1 = x; y2 = y1; y1 = y; energy += y * y;
+        // every voice uses the same noise filters: work them out once per sample rate
+        struct Bank { double rate = 0; float b0[kBands], a1[kBands], a2[kBands], norm[kBands]; };
+        static thread_local Bank bank;
+        if (bank.rate != rate) {
+            bank.rate = rate;
+            for (int b = 0; b < kBands; ++b) {
+                const double ratio = std::pow((double)kBandHigh / kBandLow, 1.0 / (kBands - 1));
+                const double fc = std::min(kBandLow * std::pow(ratio, b), rate * .45), q = std::sqrt(ratio) / (ratio - 1);
+                const double om = 6.283185307179586 * fc / rate, alpha = std::sin(om) / (2 * q), a0 = 1 + alpha;
+                bank.b0[b] = float(alpha / a0); bank.a1[b] = float(-2 * std::cos(om) / a0); bank.a2[b] = float((1 - alpha) / a0);
+                // RMS of this filter driven by uniform white noise (variance 1/3), from its impulse response
+                double x1 = 0, x2 = 0, y1 = 0, y2 = 0, energy = 0;
+                for (int i = 0; i < 16000; ++i) {
+                    const double x = i == 0 ? 1 : 0, y = bank.b0[b] * (x - x2) - bank.a1[b] * y1 - bank.a2[b] * y2;
+                    x2 = x1; x1 = x; y2 = y1; y1 = y; energy += y * y;
+                }
+                bank.norm[b] = float(1.0 / std::sqrt(energy / 3.0 + 1e-12));
             }
-            norm[b] = float(1.0 / std::sqrt(energy / 3.0 + 1e-12));
         }
+        for (int b = 0; b < kBands; ++b) { nb0[b] = bank.b0[b]; na1[b] = bank.a1[b]; na2[b] = bank.a2[b]; norm[b] = bank.norm[b]; }
     }
 
     void start(int ch, int n, int velocity, const SpecPatch& p, int prog, uint64_t stamp) {
@@ -109,7 +116,8 @@ public:
         const double vib = std::sin(6.283185307179586 * (patch->vibratoRate > 0 ? patch->vibratoRate : 5.3) * t);
         const double pitch = base * bend * std::pow(2.0, (cents + depth * vib) / 1200.0);
 
-        float c[kMaxPartials], s[kMaxPartials], step[kMaxPartials], gl[kMaxPartials], gr[kMaxPartials];
+        float om[kMaxPartials], c[kMaxPartials], s[kMaxPartials], step[kMaxPartials], gl[kMaxPartials], gr[kMaxPartials];
+        bool sounding[kMaxPartials / 4] = {};
         float loud = 0;
         for (int i = 0; i < groups * 4; ++i) {
             float target = 0; double hz = 0;
@@ -117,20 +125,22 @@ public:
                 hz = (patch->drum ? (double)main->freq[i] : main->freq[i] / 512.0 * main->hz) * pitch;
                 if (hz < sr * .46) {
                     target = value(&Source::amp, i, f, x) * g;
-                    if (patch->sustained && t > 1) target *= 1 + .07f * std::sin(float(6.2832 * speed[i] * t) + wobble[i]);
+                    if (patch->sustained && t > 1) target *= 1 + .07f * wave(float(speed[i] * t) + wobble[i] * .159155f);
                 }
             }
-            const double om = 6.283185307179586 * hz / sr;
-            c[i] = (float)std::cos(om); s[i] = (float)std::sin(om);
+            om[i] = hz < sr * .46 ? float(6.283185307179586 * hz / sr) : 0.f;    // above the band: silent, keep the maths in range
             step[i] = (target - amp[i]) / n;
             gl[i] = 1 - pan[i]; gr[i] = 1 + pan[i];
             loud += target;
+            if (target > kInaudible || amp[i] > kInaudible) sounding[i / 4] = true;
             const float m = 1.5f - .5f * (re[i] * re[i] + im[i] * im[i]);     // keep the phasor on the unit circle
             re[i] *= m; im[i] *= m;
         }
+        for (int i = 0; i < groups * 4; i += 4) if (sounding[i / 4]) rotation(om + i, c + i, s + i);
 
         float acc[2][32][4] = {};
         for (int i = 0; i < groups * 4; i += 4) {
+            if (!sounding[i / 4]) continue;
             F4 u = F4::load(re + i), v = F4::load(im + i), e = F4::load(amp + i);
             const F4 cr = F4::load(c + i), sr4 = F4::load(s + i), d = F4::load(step + i), l = F4::load(gl + i), r = F4::load(gr + i);
             for (int k = 0; k < n; ++k) {
@@ -145,14 +155,17 @@ public:
 
         if (bandGroups > 0) {
             float bstep[kBands] = {};
+            bool heard[kBands / 4] = {};
             for (int i = 0; i < bandGroups * 4; ++i) {
                 const float target = value(&Source::noise, i, f, x) * g * norm[i];
                 bstep[i] = (target - bandAmp[i]) / n;
                 loud += target / norm[i];
+                if (target > kInaudible || bandAmp[i] > kInaudible) heard[i / 4] = true;
             }
             float white[32];
             for (int k = 0; k < n; ++k) white[k] = random();
             for (int i = 0; i < bandGroups * 4; i += 4) {
+                if (!heard[i / 4]) continue;
                 F4 s1 = F4::load(z1 + i), s2 = F4::load(z2 + i), e = F4::load(bandAmp + i);
                 const F4 bb = F4::load(nb0 + i), p1 = F4::load(na1 + i), p2 = F4::load(na2 + i), d = F4::load(bstep + i);
                 float px1 = x1, px2 = x2;
@@ -194,7 +207,33 @@ private:
 
     float random() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (float)(rng / 2147483648.0 - 1.0); }
 
-    static float decode(float code) { return code < 1 ? 0.f : std::pow(10.f, (code * .5f - 120) / 20); }
+    static constexpr float kInaudible = 2e-5f;
+
+    // amplitude of an envelope code, from a table
+    static float decode(float code) {
+        static const std::array<float, 257> table = [] {
+            std::array<float, 257> v {};
+            for (int i = 1; i < 257; ++i) v[(size_t)i] = std::pow(10.f, (i * .5f - 120) / 20);
+            return v;
+        }();
+        const int i = (int)code;
+        return table[(size_t)i] + (table[(size_t)i + 1] - table[(size_t)i]) * (code - (float)i);
+    }
+
+    // sine of a phase given in turns, parabolic: good enough for slow level wobble
+    static float wave(float turns) {
+        float x = turns - std::floor(turns) - .5f;
+        return x * (std::fabs(x) * 16 - 8);
+    }
+
+    // cos and sin of four rotation angles (0 .. 2.9 rad) through their half angles
+    static void rotation(const float* angle, float* c, float* s) {
+        const F4 h = F4::load(angle) * F4::set(.5f), q = h * h, one = F4::set(1);
+        const F4 sh = h * (one - q * F4::set(1 / 6.f) * (one - q * F4::set(1 / 20.f) * (one - q * F4::set(1 / 42.f) * (one - q * F4::set(1 / 72.f)))));
+        const F4 ch = one - q * F4::set(1 / 2.f) * (one - q * F4::set(1 / 12.f) * (one - q * F4::set(1 / 30.f) * (one - q * F4::set(1 / 56.f) * (one - q * F4::set(1 / 90.f)))));
+        (one - F4::set(2) * sh * sh).store(c);
+        (F4::set(2) * sh * ch).store(s);
+    }
 
     // envelope value of one partial or band, blended between velocity layers (in dB) and frames
     float value(const uint8_t* const Source::* table, int index, int f, float x) const {

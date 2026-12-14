@@ -128,7 +128,7 @@ PROGRAMS = {
  125: P('Telephone ring', 'S', 'I', .1, lo=60, hi=72), 126: P('Helicopter', 'S', 'I', .8, .5, 48, 72),
  127: P('Applause', 'S', 'I', 1.0, .9, 48, 72), 128: P('Gunshot', 'O', 'I', .5, .3, 48, 72),
 }
-PRIMARY_ONLY = set(range(97, 105)) | set(range(121, 129)) | {56}   # effects: averaging would blur them
+PRIMARY_ONLY = set(range(97, 105)) | set(range(120, 129)) | {56}   # effects: averaging would blur them
 
 # ---------------------------------------------------------------- recorded libraries
 def listing(lib):
@@ -305,6 +305,7 @@ def analyse_note(job):
     harmonic = spec['mode'] == 'H'
     hold = 4.5 if sustained else 9.0
     results, raw = [], None
+    raw_key = chosen[0][0] if chosen else key                        # pitch of the reference audio
     for midi, _, lib, f in chosen:                                   # real recordings first
         x = L.load(os.path.join(LIB, lib, f))
         results.append(L.analyse(x, 440 * 2 ** ((midi - 69) / 12), harmonic, False, sustained))
@@ -317,7 +318,7 @@ def analyse_note(job):
         if raw is None: raw = x
     merged = L.combine(results, not harmonic or program in PRIMARY_ONLY)
     if merged is None: return None
-    return key, velocity, L.normalise(merged, .25), len([r for r in results if r]), raw[:int(1.5 * L.SR)].astype(np.float32)
+    return key, velocity, L.normalise(merged, .25), len([r for r in results if r]), raw[:int(1.5 * L.SR)].astype(np.float32), raw_key
 
 def keys_of(spec):
     step = 4 if spec['hi'] - spec['lo'] > 30 else 3
@@ -365,7 +366,7 @@ def build_program(program, pool):
     # reference audio for the automatic check
     mid = keys[len(keys) // 2]
     done[mid, 112][4].tofile(f'{OUT}/ref{program:03d}.f32')
-    info = dict(program=program, name=spec['name'], key=mid, keys=len(keys), real=[f'{l}: {d}' for (l, d), ix in zip(spec['real'], indexes) if ix],
+    info = dict(program=program, name=spec['name'], key=done[mid, 112][5], keys=len(keys), real=[f'{l}: {d}' for (l, d), ix in zip(spec['real'], indexes) if ix],
                 sources=int(np.median([r[3] for r in done.values()])))
     json.dump(info, open(f'{OUT}/P{program:03d}.json', 'w'))
     print(f'GM {program:3d} {spec["name"]}: {len(keys)} keys, {info["sources"]} sources per note, vibrato {vib}', flush=True)

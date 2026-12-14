@@ -140,6 +140,7 @@ def analyse(x, f_nom, harmonic, drum, sustained):
         freqs = mode_partials(x, 24 if drum else NP)
         if len(freqs) == 0: freqs = np.array([200.0 if drum else f_nom])
     amp, noise, track, last = envelopes(x, freqs, hz if harmonic else 0, drum)
+    dur = len(x) / SR
     adb, ndb = db(amp), db(noise)
     if sustained:   # steady state: one representative value, held by the engine
         usable = [k for k in range(NF) if .45 <= TIMES[k] <= max(.5, min(len(x) / SR - .25, 3.9)) and k <= last]
@@ -153,6 +154,7 @@ def analyse(x, f_nom, harmonic, drum, sustained):
         for arr in (adb, ndb):
             ref = max(0, last - 4)
             slope = np.clip((arr[:, last] - arr[:, ref]) / max(TIMES[last] - TIMES[ref], .02), -200, -15)
+            if dur < 1.0: slope = np.full_like(slope, -200.0)   # a short sound is over when its recording is
             for k in range(last + 1, NF):
                 arr[:, k] = np.maximum(arr[:, last] + slope * (TIMES[k] - TIMES[last]), FLOOR)
         track[last+1:] = track[last]

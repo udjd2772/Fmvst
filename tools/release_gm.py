@@ -67,7 +67,7 @@ def main():
         info = json.load(open(f'{gen}/{name}.json'))
         shutil.copy(f'{gen}/{name}.cpp', os.path.join(ROOT, 'src/data', f'{name}.cpp'))
         registry()
-        run('cmake', '-B', 'build', '-DFMVST_BUILD_PLUGIN=OFF')
+        run('cmake', '-B', 'build', '-DFMVST_BUILD_PLUGIN=OFF', '-DCMAKE_BUILD_TYPE=Release')
         run('cmake', '--build', 'build', '-j2', '--target', 'probe')
         tmp = f'{gen}/check.f32'
         if drum:
@@ -77,7 +77,7 @@ def main():
         else:
             p = info['program']
             s, e = check(0, p - 1, info['key'], f'{gen}/ref{p:03d}.f32', tmp)
-            real = ', '.join(info['real']) if info['real'] else '실제 녹음 라이브러리 없음 (GM 세트 2종)'
+            real = ', '.join(info['real']) if info['real'] else f'없음 (해당 실제 녹음 라이브러리가 없어 GM 세트 {info["sources"]}종 사용)'
             tag, title = f'gm{p:03d}', f'{p}번 {info["name"]}\n\n분석 음원: 음마다 {info["sources"]}세트. 실제 녹음: {real}'
         notes = (f'{tag}\n\n{title}\n\n자동 비교(기준 음원과): 음색 차이 {s:.1f} dB, 음량 곡선 차이 {e:.1f} dB. '
                  '귀로 검수하지 않은 상태입니다.\n\nWindows VST3 + 실행 파일 zip, 소스 zip 첨부. 음원 출처는 tools/SOURCES.md.\n')

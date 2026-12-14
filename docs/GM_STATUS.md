@@ -5,3 +5,4 @@
 | 릴리즈 | 음색 | 음색 차이 | 음량 곡선 차이 |
 |---|---|---|---|
 | gm-drums | Drum kit | 2.9 | 2.7 |
+| gm-drums-2 | Drum kit (short tails fixed, faster engine) | 2.9 | 2.7 |
