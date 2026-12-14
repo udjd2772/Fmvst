@@ -305,3 +305,4 @@
 | gm029-v4 | Palm muted guitar | 4.1 | 2.7 |
 | gm030-v4 | Overdriven guitar | 1.8 | 3.3 |
 | gm031-v4 | Distortion guitar | 1.0 | 1.3 |
+| gm032-v4 | Guitar harmonics | 4.0 | 4.8 |
