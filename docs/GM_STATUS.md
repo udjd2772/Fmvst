@@ -78,3 +78,4 @@
 | gm073 | Piccolo | 0.1 | 1.5 |
 | gm074 | Concert flute | 0.1 | 1.2 |
 | gm075 | Alto recorder | 0.1 | 1.1 |
+| gm076 | Pan flute | 0.2 | 1.7 |
