@@ -174,3 +174,4 @@
 | gm041-v2 | Solo violin | 3.7 | 1.8 |
 | gm042-v2 | Viola | 1.5 | 4.4 |
 | gm043-v2 | Cello | 0.9 | 3.2 |
+| gm044-v2 | Contrabass | 0.7 | 0.8 |
