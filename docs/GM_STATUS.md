@@ -320,3 +320,4 @@
 | gm050-v4 | Slow string ensemble | 1.5 | 2.8 |
 | gm065-v4 | Soprano saxophone | 3.1 | 2.4 |
 | gm066-v4 | Alto saxophone | 1.3 | 0.9 |
+| gm067-v4 | Tenor saxophone | 1.3 | 0.7 |
