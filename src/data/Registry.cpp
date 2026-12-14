@@ -62,6 +62,7 @@ extern const SpecPatch kProgram061;
 extern const SpecPatch kProgram062;
 extern const SpecPatch kProgram063;
 extern const SpecPatch kProgram064;
+extern const SpecPatch kProgram065;
 extern const SpecPatch kDrum27;
 extern const SpecPatch kDrum28;
 extern const SpecPatch kDrum29;
@@ -187,6 +188,7 @@ const SpecPatch* spectralPatch(int program) {
     case 62: return &kProgram062;
     case 63: return &kProgram063;
     case 64: return &kProgram064;
+    case 65: return &kProgram065;
     default: return nullptr;
     }
 }
