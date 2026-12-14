@@ -264,3 +264,4 @@
 | gm008-v3 | Hohner Clavinet | 0.6 | 0.2 |
 | gm010-v3 | Glockenspiel | 0.2 | 1.0 |
 | gm012-v3 | Vibraphone | 0.3 | 0.8 |
+| gm013-v3 | Marimba | 0.2 | 0.4 |
