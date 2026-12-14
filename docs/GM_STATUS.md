@@ -194,3 +194,4 @@
 | gm061-v2 | French horn | 1.1 | 1.4 |
 | gm062-v2 | Brass section | 1.0 | 1.8 |
 | gm063-v2 | Synth brass 1 | 0.6 | 1.7 |
+| gm064-v2 | Synth brass 2 | 0.2 | 4.2 |
