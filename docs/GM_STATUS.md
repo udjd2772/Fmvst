@@ -27,3 +27,4 @@
 | gm022 | Accordion | 2.4 | 0.9 |
 | gm023 | Hohner harmonica | 6.5 | 1.4 |
 | gm024 | Bandoneon | 3.1 | 3.1 |
+| gm025 | Nylon classical guitar | 1.4 | 9.0 |
