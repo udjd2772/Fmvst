@@ -111,3 +111,4 @@
 | gm106 | Banjo | 1.8 | 3.5 |
 | gm107 | Shamisen | 0.3 | 7.2 |
 | gm108 | Koto | 2.9 | 2.2 |
+| gm109 | Kenyan kalimba | 1.7 | 0.9 |
