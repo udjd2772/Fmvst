@@ -261,3 +261,4 @@
 | gm004-v3 | Honky-tonk upright | 1.6 | 4.3 |
 | gm005-v3 | Rhodes electric piano | 0.0 | 1.0 |
 | gm007-v3 | French harpsichord | 1.5 | 1.8 |
+| gm008-v3 | Hohner Clavinet | 0.6 | 0.2 |
