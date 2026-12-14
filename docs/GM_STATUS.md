@@ -248,3 +248,4 @@
 | gm117-v2 | Taiko drum | 3.8 | 1.4 |
 | gm118-v2 | Melodic tom | 1.2 | 6.2 |
 | gm119-v2 | Synth drum | 8.0 | 4.4 |
+| gm120-v2 | Reverse cymbal | 1.4 | 10.4 |
