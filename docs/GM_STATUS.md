@@ -303,3 +303,4 @@
 | gm027-v4 | Jazz archtop guitar | 1.6 | 2.2 |
 | gm028-v4 | Clean electric guitar | 3.3 | 1.6 |
 | gm029-v4 | Palm muted guitar | 4.1 | 2.7 |
+| gm030-v4 | Overdriven guitar | 1.8 | 3.3 |
