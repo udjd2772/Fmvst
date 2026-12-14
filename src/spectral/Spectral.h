@@ -32,6 +32,35 @@ struct SpecPatch {
 const SpecPatch* spectralPatch(int program);   // nullptr when the program has no data
 const SpecPatch* spectralDrum(int note);
 
+// Held sounds repeat one period, computed from the measured harmonics when the note starts.
+// No recording is involved: this is additive synthesis done ahead of time.
+constexpr int kTable = 2048;
+
+inline void inverseFft(float* re, float* im) {
+    static const std::array<float, kTable> cosines = [] {
+        std::array<float, kTable> t {};
+        for (int i = 0; i < kTable; ++i) t[(size_t)i] = (float)std::cos(6.283185307179586 * i / kTable);
+        return t;
+    }();
+    for (int i = 1, j = 0; i < kTable; ++i) {
+        int bit = kTable >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j |= bit;
+        if (i < j) { std::swap(re[i], re[j]); std::swap(im[i], im[j]); }
+    }
+    for (int len = 2; len <= kTable; len <<= 1) {
+        const int half = len / 2, stride = kTable / len;
+        for (int k = 0; k < half; ++k) {
+            const float wr = cosines[(size_t)(k * stride)], wi = cosines[(size_t)((k * stride + kTable * 3 / 4) % kTable)];
+            for (int i = k; i < kTable; i += len) {
+                const int m = i + half;
+                const float tr = re[m] * wr - im[m] * wi, ti = re[m] * wi + im[m] * wr;
+                re[m] = re[i] - tr; im[m] = im[i] - ti; re[i] += tr; im[i] += ti;
+            }
+        }
+    }
+}
+
 class SpecVoice {
 public:
     bool active = false, held = false, sustained = false, dying = false;
@@ -95,6 +124,9 @@ public:
         bandGroups = (top + 3) / 4;
         for (int i = 0; i < kBands; ++i) { z1[i] = z2[i] = bandAmp[i] = 0; }
         x1 = x2 = 0;
+        noiseScale = 1;
+        readers = 0;
+        if (p.sustained) startTable(p, prog);
     }
 
     void release() { held = false; }
@@ -115,6 +147,8 @@ public:
         const double depth = patch->vibratoCents * std::min(1.0, std::max(0.0, t - .15) * 2.5) + modWheel * 35;
         const double vib = std::sin(6.283185307179586 * (patch->vibratoRate > 0 ? patch->vibratoRate : 5.3) * t);
         const double pitch = base * bend * std::pow(2.0, (cents + depth * vib) / 1200.0);
+
+        if (readers > 0) { renderTable(left, right, n, f, x, g, pitch); return; }
 
         float om[kMaxPartials], c[kMaxPartials], s[kMaxPartials], step[kMaxPartials], gl[kMaxPartials], gr[kMaxPartials];
         bool sounding[kMaxPartials / 4] = {};
@@ -153,34 +187,105 @@ public:
             u.store(re + i); v.store(im + i); e.store(amp + i);
         }
 
-        if (bandGroups > 0) {
-            float bstep[kBands] = {};
-            bool heard[kBands / 4] = {};
-            for (int i = 0; i < bandGroups * 4; ++i) {
-                const float target = value(&Source::noise, i, f, x) * g * norm[i];
-                bstep[i] = (target - bandAmp[i]) / n;
-                loud += target / norm[i];
-                if (target > kInaudible || bandAmp[i] > kInaudible) heard[i / 4] = true;
-            }
-            float white[32];
-            for (int k = 0; k < n; ++k) white[k] = random();
-            for (int i = 0; i < bandGroups * 4; i += 4) {
-                if (!heard[i / 4]) continue;
-                F4 s1 = F4::load(z1 + i), s2 = F4::load(z2 + i), e = F4::load(bandAmp + i);
-                const F4 bb = F4::load(nb0 + i), p1 = F4::load(na1 + i), p2 = F4::load(na2 + i), d = F4::load(bstep + i);
-                float px1 = x1, px2 = x2;
-                for (int k = 0; k < n; ++k) {
-                    const F4 y = bb * F4::set(white[k] - px2) - p1 * s1 - p2 * s2;
-                    px2 = px1; px1 = white[k]; s2 = s1; s1 = y; e = e + d;
-                    const F4 o = y * e;
-                    (F4::load(acc[0][k]) + o).store(acc[0][k]);
-                    (F4::load(acc[1][k]) + o).store(acc[1][k]);
-                }
-                s1.store(z1 + i); s2.store(z2 + i); e.store(bandAmp + i);
-            }
-            x2 = n > 1 ? white[n - 2] : x1; x1 = white[n - 1];
-        }
+        addNoise(acc, n, f, x, g, loud);
 
+        finish(left, right, n, acc, loud);
+    }
+
+private:
+    using Source = SpecNote;
+    float noiseScale = 1, envelope[kFrames] = {}, partialSum = 0, lastLevel = 0;
+    float table[kTable + 1];
+    float phase[4] = {}, ratio[4] = {}, readerLeft[4] = {}, readerRight[4] = {};
+    int readers = 0;
+
+    void startTable(const SpecPatch& p, int prog) {
+        const bool strings = (prog >= 40 && prog <= 44) || (prog >= 48 && prog <= 51);
+        const bool synth = prog == 62 || prog == 63 || (prog >= 80 && prog <= 103);
+        // bowed and electronic sounds come without the noise layer; wind instruments keep half of it
+        noiseScale = strings || synth ? 0.f : .5f;
+        if (noiseScale == 0) bandGroups = 0;
+        const int steady = 17;                                   // about 2 s in
+        const double hz = 440.0 * std::pow(2.0, (note - 69) / 12.0);
+        const int top = std::clamp((int)(15000.0 / hz), 1, kTable / 2 - 1);
+        float harmonic[kTable / 2] = {};
+        float power[kFrames] = {};
+        partialSum = 0;
+        for (int i = 0; i < main->partials; ++i) {
+            const int h = (int)(main->freq[i] / 512.f + .5f);
+            for (int f = 0; f < kFrames; ++f) { const float a2 = decode((float)main->amp[i * kFrames + f]); power[f] += a2 * a2; }
+            const float amplitude = decode((float)main->amp[i * kFrames + steady]);
+            if (h >= 1 && h <= top) harmonic[h] = std::sqrt(harmonic[h] * harmonic[h] + amplitude * amplitude);
+        }
+        // Without a noise layer, what the analysis filed as noise (harmonics above the measured ones,
+        // the spread of several players) goes back onto the harmonics of its band: tone instead of hiss.
+        if (noiseScale == 0) {
+            const float step = std::log(kBandHigh / kBandLow) / (kBands - 1);
+            auto bandOf = [&](int h) { return (int)std::floor(std::log((float)(h * hz) / kBandLow) / step + .5f); };
+            int members[kBands] = {};
+            for (int h = 1; h <= top; ++h) { const int b = bandOf(h); if (b >= 0 && b < kBands) ++members[b]; }
+            for (int h = 1; h <= top; ++h) {
+                const int b = bandOf(h);
+                if (b < 0 || b >= kBands) continue;
+                const float noise = decode((float)main->noise[b * kFrames + steady]);
+                harmonic[h] = std::sqrt(harmonic[h] * harmonic[h] + 2 * noise * noise / (float)members[b]);
+            }
+        }
+        float re[kTable] = {}, im[kTable] = {};
+        for (int h = 1; h <= top; ++h) {
+            partialSum += harmonic[h];
+            const float angle = 6.2831853f * random();
+            re[h] = harmonic[h] * std::cos(angle); im[h] = harmonic[h] * std::sin(angle);
+        }
+        inverseFft(re, im);
+        for (int i = 0; i < kTable; ++i) table[i] = im[i];
+        table[kTable] = table[0];
+        for (int f = 0; f < kFrames; ++f) envelope[f] = std::min(2.f, std::sqrt(power[f] / (power[steady] + 1e-20f)));
+
+        // several detuned readers give an ensemble its width
+        readers = p.width >= .6f ? 3 : p.width >= .3f ? 2 : 1;
+        const float detune = strings ? 7.f : 9.f;
+        for (int r = 0; r < readers; ++r) {
+            const float side = readers == 1 ? 0.f : r * 2.f / (readers - 1) - 1;
+            ratio[r] = std::pow(2.f, side * detune * (1 + .15f * random()) / 1200);
+            phase[r] = std::fabs(random()) * kTable;
+            const float pan = .8f * p.width * side + (readers == 1 ? p.width * .3f * random() : 0.f);
+            const float share = 1 / std::sqrt((float)readers);
+            readerLeft[r] = share * (1 - pan); readerRight[r] = share * (1 + pan);
+        }
+        // "fifths" lead and "soundtrack" carry a second pitch: a fourth below, a fifth above
+        const float interval = prog == 86 ? .7492f : prog == 97 ? 1.4983f : 0.f;
+        if (interval > 0) {
+            ratio[readers] = interval; phase[readers] = 0; readerLeft[readers] = readerRight[readers] = .7f; ++readers;
+        }
+        lastLevel = 0;
+    }
+
+    void renderTable(float* left, float* right, int n, int f, float x, float g, double pitch) {
+        const float target = g * (envelope[f] * (1 - x) + envelope[f + 1] * x);
+        float loud = target * partialSum;
+        float acc[2][32][4] = {};
+        const double hz = 440.0 * std::pow(2.0, (note - 69) / 12.0) * pitch / base;
+        for (int r = 0; r < readers; ++r) {
+            const float step = (float)(std::min(hz * ratio[r], sr * .45) * kTable / sr);
+            float at = phase[r], level_ = lastLevel;
+            const float rise = (target - lastLevel) / n;
+            for (int k = 0; k < n; ++k) {
+                const int i = (int)at;
+                const float y = (table[i] + (table[i + 1] - table[i]) * (at - (float)i)) * level_;
+                acc[0][k][r & 3] += y * readerLeft[r];
+                acc[1][k][r & 3] += y * readerRight[r];
+                level_ += rise; at += step;
+                if (at >= kTable) at -= kTable;
+            }
+            phase[r] = at;
+        }
+        lastLevel = target;
+        addNoise(acc, n, f, x, g * noiseScale, loud);
+        finish(left, right, n, acc, loud);
+    }
+
+    void finish(float* left, float* right, int n, float (&acc)[2][32][4], float loud) {
         float peak = 0;
         for (int k = 0; k < n; ++k) {
             if (dying) fade = std::max(0.f, fade - fadeStep);
@@ -194,8 +299,34 @@ public:
         if ((dying && fade <= 0) || (t > .1 && loud < 3e-5f) || t > 60) active = false;
     }
 
-private:
-    using Source = SpecNote;
+    void addNoise(float (&acc)[2][32][4], int n, int f, float x, float g, float& loud) {
+        if (bandGroups <= 0) return;
+        float bstep[kBands] = {};
+        bool heard[kBands / 4] = {};
+        for (int i = 0; i < bandGroups * 4; ++i) {
+            const float target = value(&Source::noise, i, f, x) * g * norm[i];
+            bstep[i] = (target - bandAmp[i]) / n;
+            loud += target / norm[i];
+            if (target > kInaudible || bandAmp[i] > kInaudible) heard[i / 4] = true;
+        }
+        float white[32];
+        for (int k = 0; k < n; ++k) white[k] = random();
+        for (int i = 0; i < bandGroups * 4; i += 4) {
+            if (!heard[i / 4]) continue;
+            F4 s1 = F4::load(z1 + i), s2 = F4::load(z2 + i), e = F4::load(bandAmp + i);
+            const F4 bb = F4::load(nb0 + i), p1 = F4::load(na1 + i), p2 = F4::load(na2 + i), d = F4::load(bstep + i);
+            float px1 = x1, px2 = x2;
+            for (int k = 0; k < n; ++k) {
+                const F4 y = bb * F4::set(white[k] - px2) - p1 * s1 - p2 * s2;
+                px2 = px1; px1 = white[k]; s2 = s1; s1 = y; e = e + d;
+                const F4 o = y * e;
+                (F4::load(acc[0][k]) + o).store(acc[0][k]);
+                (F4::load(acc[1][k]) + o).store(acc[1][k]);
+            }
+            s1.store(z1 + i); s2.store(z2 + i); e.store(bandAmp + i);
+        }
+        x2 = n > 1 ? white[n - 2] : x1; x1 = white[n - 1];
+    }
     const SpecPatch* patch = nullptr;
     const SpecNote *a = nullptr, *b = nullptr, *main = nullptr;
     double sr = 48000, t = 0, base = 1;

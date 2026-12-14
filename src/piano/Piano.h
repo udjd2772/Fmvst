@@ -80,8 +80,8 @@ public:
             if (h <= 3) {                          // singing top octaves instead of a click
                 t1 = std::max(t1, .12f);
                 t2 = std::max(t2, (1.6f - 1.1f * treble) / h);
-                // program 1 keeps the measured decay below the treble: a held-up fundamental there sounds like a harp
-                if (h == 1) a2 = std::max(a2, a1 * (concert ? .6f * treble : .25f + .35f * treble));
+                // below the treble the measured decay is kept: a held-up fundamental there sounds like a harp
+                if (h == 1) a2 = std::max(a2, a1 * .6f * treble);
             }
             if (h == 1 && treble > 0) {            // keep the top keys pitched, not percussive
                 a1 = std::max(a1, .06f * treble * soft);
