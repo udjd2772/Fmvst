@@ -73,3 +73,4 @@
 | gm068 | Baritone saxophone | 1.8 | 0.8 |
 | gm069 | Oboe | 8.1 | 1.2 |
 | gm070 | English horn | 1.3 | 1.4 |
+| gm071 | Bassoon | 1.2 | 0.8 |
