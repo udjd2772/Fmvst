@@ -45,3 +45,4 @@
 | gm040 | Synth bass 2 | 0.3 | 7.2 |
 | gm041 | Solo violin | 3.7 | 1.8 |
 | gm042 | Viola | 1.5 | 4.4 |
+| gm043 | Cello | 0.9 | 3.2 |
