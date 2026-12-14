@@ -230,3 +230,4 @@
 | gm099-v2 | Crystal (synth FX) | 0.2 | 0.3 |
 | gm100-v2 | Atmosphere (synth FX) | 0.6 | 2.9 |
 | gm101-v2 | Brightness (synth FX) | 0.7 | 2.0 |
+| gm102-v2 | Goblins (synth FX) | 0.1 | 5.0 |
