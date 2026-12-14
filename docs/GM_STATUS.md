@@ -98,3 +98,4 @@
 | gm093 | Bowed glass pad | 8.6 | 5.0 |
 | gm094 | Metallic pad | 1.3 | 1.5 |
 | gm095 | Halo pad | 0.4 | 4.0 |
+| gm096 | Sweep pad | 0.2 | 6.1 |
