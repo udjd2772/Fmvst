@@ -92,3 +92,4 @@
 | gm087 | Fifths lead | 5.1 | 3.3 |
 | gm088 | Bass and lead | 0.5 | 1.6 |
 | gm089 | New age pad | 1.2 | 3.5 |
+| gm090 | Warm pad | 0.2 | 6.3 |
