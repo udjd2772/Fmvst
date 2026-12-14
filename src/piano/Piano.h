@@ -2,7 +2,7 @@
 // hammer noise, soundboard body, dampers and sympathetic resonance. Block based.
 #pragma once
 #include "PianoData.h"
-#include "PianoBlendData.h"
+#include "PianoVcslData.h"
 #include "Cp80Data.h"
 #include "../dsp/Simd.h"
 #include <algorithm>
@@ -44,7 +44,7 @@ public:
         const float soft = velocity < kVelocity[0] ? std::pow(velocity / kVelocity[0], 1.4f) : 1.f;
 
         // program 1 is fitted to two grands, program 2 to one
-        const auto& model = concert ? kBlendNotes : kNotes;
+        const auto& model = concert ? kConcertNotes : kBrightNotes;
         const Note* src[4] = {&model[k0][v0], &model[k0 + 1][v0], &model[k0][v0 + 1], &model[k0 + 1][v0 + 1]};
         const float w[4] = {(1 - kx) * (1 - vx), kx * (1 - vx), (1 - kx) * vx, kx * vx};
         float cents = 0, logB = 0;

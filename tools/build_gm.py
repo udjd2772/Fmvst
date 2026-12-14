@@ -6,6 +6,7 @@
 import json, os, re, subprocess, sys
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
+from scipy import signal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fmvstlib as L
@@ -21,22 +22,23 @@ def font(name):
 # ---------------------------------------------------------------- programs
 # program: (instrument analysed, kind S=sustained D=decaying O=one shot, partials H=harmonic I=modes,
 #           release s, stereo width, low key, high key, real recordings [(library, folder)])
-def P(name, kind='S', mode='H', rel=.25, width=.15, lo=36, hi=96, real=()):
-    return dict(name=name, kind=kind, mode=mode, release=rel, width=width, lo=lo, hi=hi, real=list(real))
+def P(name, kind='S', mode='H', rel=.25, width=.15, lo=36, hi=96, real=(), fx=None, share=None):
+    return dict(name=name, kind=kind, mode=mode, release=rel, width=width, lo=lo, hi=hi, real=list(real), fx=fx, share=share,
+                only=False, shots=[], detect=[])
 V, C = 'vsco', 'vcsl'
 PROGRAMS = {
  4: P('Honky-tonk upright', 'D', lo=28, hi=96, real=[(C, 'Upright Piano, Knight/Sustains')]),
- 5: P('Rhodes electric piano', 'D', lo=28, hi=96),
+ 5: P('Rhodes electric piano', 'D', lo=28, hi=96, real=[('jr', 'jRhodes3d-mono/'), ('gs', 'Wurlitzer EP200/')], share=.3),
  6: P('FM electric piano (DX)', 'D', lo=28, hi=96, real=[(C, 'TX81Z/FM Piano')]),
  7: P('French harpsichord', 'D', rel=.12, lo=36, hi=88, real=[(C, 'Harpsichord, French/Sustains')]),
  8: P('Hohner Clavinet', 'D', rel=.08, lo=28, hi=88),
  9: P('Celesta', 'O', 'I', .5, lo=60, hi=100),
- 10: P('Glockenspiel', 'O', 'I', 1.0, lo=72, hi=108, real=[(C, 'Struck Idiophones/Glockenspiel')]),
+ 10: P('Glockenspiel', 'O', 'I', 1.0, lo=72, hi=108, real=[(C, 'Struck Idiophones/Glockenspiel'), (V, 'Percussion/Glock')]),
  11: P('Music box', 'O', 'I', 1.0, lo=60, hi=96),
- 12: P('Vibraphone', 'D', 'I', .5, .3, 48, 92),
- 13: P('Marimba', 'O', 'I', .3, lo=40, hi=92, real=[(C, 'Struck Idiophones/Marimba')]),
- 14: P('Xylophone', 'O', 'I', .2, lo=60, hi=100, real=[(V, 'Percussion/Xylo')]),
- 15: P('Tubular bells', 'O', 'I', 1.5, lo=55, hi=80),
+ 12: P('Vibraphone', 'D', 'I', .5, .3, 48, 92, real=[(C, 'Vibraphone/Hard Mallets'), (C, 'Vibraphone/Soft Mallets')]),
+ 13: P('Marimba', 'O', 'I', .3, lo=40, hi=92, real=[(C, 'Struck Idiophones/Marimba'), (V, 'Percussion/Marimba')]),
+ 14: P('Xylophone', 'O', 'I', .2, lo=60, hi=100, real=[(V, 'Percussion/Xylo'), (C, 'Xylophone/Medium Mallets'), (C, 'Xylophone/Hard Mallets')]),
+ 15: P('Tubular bells', 'O', 'I', 1.5, lo=55, hi=80, real=[(C, 'Tubular Bells 1'), (C, 'Tubular Bells 2')]),
  16: P('Hammered dulcimer', 'D', rel=.6, lo=48, hi=92),
  17: P('Hammond drawbar organ', rel=.08, lo=36, hi=96),
  18: P('Percussive organ', rel=.08, lo=36, hi=96),
@@ -48,30 +50,30 @@ PROGRAMS = {
  24: P('Bandoneon', rel=.12, width=.3, lo=48, hi=92),
  25: P('Nylon classical guitar', 'D', rel=.2, lo=40, hi=84, real=[('meta', 'meta-nylon-guitar/ogg/'), ('spanish', 'samples/')]),
  26: P('Steel acoustic guitar', 'D', rel=.2, lo=40, hi=84, real=[('meta', 'meta-steel-guitar/ogg/')]),
- 27: P('Jazz archtop guitar', 'D', rel=.12, lo=40, hi=84, real=[('shiny', 'Samples/electric/'), ('fsbsj', 'samples/bridge/')]),
- 28: P('Clean electric guitar', 'D', rel=.12, lo=40, hi=88, real=[('fsbsc', 'samples/bridge/'), ('emily', 'notes/')]),
- 29: P('Palm muted guitar', 'D', rel=.06, lo=40, hi=80),
- 30: P('Overdriven guitar', 'S', rel=.12, lo=40, hi=84),
- 31: P('Distortion guitar', 'S', rel=.12, lo=40, hi=84),
+ 27: P('Jazz archtop guitar', 'D', rel=.12, lo=40, hi=84, real=[('shiny', 'Samples/electric/'), ('emily', 'notes/'), ('fsbsj', 'samples/bridge/')]),
+ 28: P('Clean electric guitar', 'D', rel=.12, lo=40, hi=88, real=[('emily', 'notes/'), ('shiny', 'Samples/electric/'), ('fsbsc', 'samples/bridge/')]),
+ 29: P('Palm muted guitar', 'D', rel=.06, lo=40, hi=80, real=[('emily', 'notes/'), ('shiny', 'Samples/electric/')], fx='mute'),
+ 30: P('Overdriven guitar', 'S', rel=.12, lo=40, hi=84, real=[('emily', 'notes/'), ('shiny', 'Samples/electric/')], fx='drive'),
+ 31: P('Distortion guitar', 'S', rel=.12, lo=40, hi=84, real=[('emily', 'notes/'), ('shiny', 'Samples/electric/')], fx='distortion'),
  32: P('Guitar harmonics', 'D', rel=.5, lo=52, hi=92),
  33: P('Upright acoustic bass', 'D', rel=.15, lo=28, hi=64, real=[('meat', 'Samples/pizz/'), (V, 'Solo Contrabass/Pizz')]),
- 34: P('Fingered electric bass', 'D', rel=.1, lo=28, hi=64, real=[('yr', 'samples/finger'), ('pasta', 'samples/fetuccine/'), ('growly', 'sustain/')]),
+ 34: P('Fingered electric bass', 'D', rel=.1, lo=28, hi=64, real=[('yr', 'samples/finger'), ('pasta', 'samples/fetuccine/'), ('growly', 'sustain/'), ('bb', 'darkblack/reg/')]),
  35: P('Picked electric bass', 'D', rel=.1, lo=28, hi=64, real=[('yr', 'samples/pick'), ('pasta', 'samples/linguine/')]),
- 36: P('Fretless bass', 'D', rel=.12, lo=28, hi=64),
- 37: P('Slap bass (thumb)', 'D', rel=.08, lo=28, hi=64),
- 38: P('Slap bass (pop)', 'D', rel=.08, lo=28, hi=64),
+ 36: P('Fretless bass', 'D', rel=.12, lo=28, hi=64, real=[('swag', 'notes/')]),
+ 37: P('Slap bass (thumb)', 'D', rel=.08, lo=28, hi=64, real=[('fashion', 'notes/')]),
+ 38: P('Slap bass (pop)', 'D', rel=.08, lo=28, hi=64, real=[('bb', 'babyblue/reg/')]),
  39: P('Synth bass 1 (analog)', 'D', rel=.08, lo=24, hi=64),
  40: P('Synth bass 2', 'D', rel=.08, lo=24, hi=64),
  41: P('Solo violin', rel=.2, lo=55, hi=96, real=[(V, 'Solo Violin/Arco Vib')]),
  42: P('Viola', rel=.22, lo=48, hi=88, real=[(V, 'Viola Section/susvib')]),
  43: P('Cello', rel=.25, lo=36, hi=76, real=[(V, 'Cello Section/susvib')]),
  44: P('Contrabass', rel=.25, lo=28, hi=60, real=[(V, 'Solo Contrabass/SusVib')]),
- 45: P('Tremolo strings', rel=.3, width=.7, lo=36, hi=92, real=[(V, 'Violin Section/Trem')]),
- 46: P('Pizzicato strings', 'O', rel=.15, width=.6, lo=40, hi=88, real=[(V, 'Violin Section/Pizz')]),
+ 45: P('Tremolo strings', rel=.3, width=.7, lo=36, hi=92, real=[(V, 'Violin Section/Trem'), (V, 'Viola Section/trem'), (V, 'Cello Section/trem'), (V, 'Solo Violin/Trem')]),
+ 46: P('Pizzicato strings', 'O', rel=.15, width=.6, lo=40, hi=88, real=[(V, 'Violin Section/Pizz'), (V, 'Viola Section/pizz'), (V, 'Cello Section/pizzT'), (V, 'Solo Violin/Pizz')]),
  47: P('Concert harp', 'O', rel=1.0, width=.4, lo=36, hi=96, real=[(C, 'Concert Harp'), (V, 'Strings/Harp')]),
- 48: P('Timpani', 'O', 'I', .6, .3, 36, 57),
- 49: P('String ensemble', rel=.45, width=.75, lo=36, hi=96, real=[(V, 'Violin Section/susVib')]),
- 50: P('Slow string ensemble', rel=.8, width=.75, lo=36, hi=92, real=[(V, 'Viola Section/susvib')]),
+ 48: P('Timpani', 'O', 'I', .6, .3, 36, 57, real=[(C, 'Timpani 1/Hit'), (V, 'Percussion/Timpani/'), (C, 'Timpani 2/Hit')]),
+ 49: P('String ensemble', rel=.45, width=.75, lo=36, hi=96, real=[(V, 'Violin Section/susVib'), (V, 'Viola Section/susvib'), (V, 'Cello Section/susvib')]),
+ 50: P('Slow string ensemble', rel=.8, width=.75, lo=36, hi=92, real=[(V, 'Violin Section/susVib'), (V, 'Viola Section/susvib'), (V, 'Cello Section/susvib')]),
  51: P('Synth strings 1', rel=.6, width=.8, lo=36, hi=96),
  52: P('Synth strings 2', rel=.9, width=.8, lo=36, hi=96),
  53: P('Choir aahs', rel=.45, width=.7, lo=43, hi=84),
@@ -128,6 +130,42 @@ PROGRAMS = {
  125: P('Telephone ring', 'S', 'I', .1, lo=60, hi=72), 126: P('Helicopter', 'S', 'I', .8, .5, 48, 72),
  127: P('Applause', 'S', 'I', 1.0, .9, 48, 72), 128: P('Gunshot', 'O', 'I', .5, .3, 48, 72),
 }
+# VSCO 2 CE / VCSL recordings added to a program (merged with what it already had) ...
+ADD = {
+ 4: [(V, 'Keys/Upright Nr1')],
+ 7: [(C, 'Harpsichord, Italian/Sustains'), (C, 'Harpsichord, English/Sustains/Normal')],
+ 20: [(C, 'Renaissance Organ/Full')],
+ 23: [(C, 'Harmonica-Hohner-Super64/Sustains/Normal')],
+ 44: [(V, 'Solo Contrabass/SusNV')],
+ 58: [(V, 'OldTrombone/Sustain')],
+ 60: [(V, 'Trumpet/straightM-sus')],
+ 69: [(V, 'Oboe/Vib')],
+ 74: [(V, 'Flute/susvib')],
+ 109: [(C, 'Kalimba, Tanzania')],
+}
+# ... and programs that had only GM sets before: the recording takes their place
+REPLACE = {
+ 8: [(C, 'TX81Z/Clavisynth')],
+ 62: [(V, 'Brass/Trumpet/sus'), (V, 'OldTrombone/Sustain'), (V, 'F Horn/sus'), (V, 'Brass/Tuba/sus')],
+ 108: [(C, 'Dan Tranh/Normal')],
+ 111: [(V, 'Solo Violin/Arco Vib')],
+}
+# unpitched or unnumbered recordings: (library, path regex, key at which the recording plays as recorded)
+SHOTS = {
+ 114: [(C, 'Agogo Bells/Agogo_Low', 64), (C, 'Agogo Bells/Agogo_High', 72)],
+ 116: [(C, 'Woodblock/wood_click_', 74)],
+ 117: [(V, 'giant/sticks/EthnicLargeSticks_hit', 48)],
+ 118: [(C, 'Tom 2/Stick/TomL_HitS', 48), (C, 'Tom 1/Stick/TomH_HitS', 60)],
+ 120: [(C, 'Suspended Cymbal 1/susCymb1_hit_f|Suspended Cymbal 1/susCymb1_hit_mp|Suspended Cymbal 1/susCymb1_hit_pp', 60)],
+ 123: [(C, 'Ocean Drum/OceanDrum_Sus', 60)],
+}
+DETECT = {20: [(V, 'Keys/Organ/Loud/Rode_Man3Open')]}      # pitched files without a note name
+for n, extra in ADD.items(): PROGRAMS[n]['real'] += extra
+for n, extra in REPLACE.items(): PROGRAMS[n].update(real=extra, only=True)
+for n, extra in SHOTS.items(): PROGRAMS[n].update(shots=extra, only=True)
+for n, extra in DETECT.items(): PROGRAMS[n]['detect'] = extra
+PROGRAMS[120].update(kind='O', fx='reverse')
+for n in (36, 37, 38): PROGRAMS[n]['only'] = True    # a median with the GM sets blunted the articulation
 PRIMARY_ONLY = set(range(97, 105)) | set(range(120, 129)) | {56}   # effects: averaging would blur them
 
 # ---------------------------------------------------------------- recorded libraries
@@ -149,10 +187,17 @@ SKIP = {'shiny': ('release', 'mute', 'perc'), 'emily': ('release', 'noise'), 'we
 def parse(name):
     """(midi by name, loudness rank, round robin) of a sample file name."""
     base = os.path.splitext(os.path.basename(name))[0]
+    j = re.match(r'A_(\d{3})__[A-G]#?-?\d_(\d)', base)                      # jRhodes: midi number, level
+    if j: return int(j[1]), int(j[2]), 1
     base = re.sub(r'(?<![A-Za-z])([A-G])s(\d)', r'\1#\2', base)            # Gs3 is G sharp
     m = None
     for m in re.finditer(r'(?<![A-Za-z])([A-G])(#|b)?(-?\d)(?![\d])', base): pass
     if not m: m = re.search(r'(?:^|_)([a-g])(b|#)?(\d)(?=_|$)', base)      # lower case names: bb2 is B flat
+    if not m:
+        w = re.match(r'(?:\d+ )?([a-g])(b|#)?(\d)(pp|p|mp|mf|f|ff)$', base)     # Wurlitzer: ab4f
+        if w:
+            midi = 12 * (int(w[3]) + 1) + {'c': 0, 'd': 2, 'e': 4, 'f': 5, 'g': 7, 'a': 9, 'b': 11}[w[1]]
+            return midi + (1 if w[2] == '#' else -1 if w[2] == 'b' else 0), WORDS[w[4]], 1
     if not m: return None
     midi = 12 * (int(m[3]) + 1) + {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}[m[1].upper()]
     midi += 1 if m[2] == '#' else -1 if m[2] == 'b' else 0
@@ -188,11 +233,34 @@ def unnumbered_index(lib, files):
         items.append((int(pitch_class + 12 * round((heard - pitch_class) / 12)), 1.0, lib, f))
     return items
 
+def timpani_index(lib, files):
+    """Timpani files carry no note: the pitch is the strongest low resonance of the hit."""
+    files = [f for f in files if '_roll' not in f.lower()]
+    groups = {}
+    for f in files:                                   # one take of every drum, stroke strength and round
+        base = os.path.basename(f)
+        v = re.search(r'_v(\d+)', base)
+        key = (re.sub(r'_(?:v\d+|rr\d+)', '', base), int(v[1]) if v else 3)
+        if key not in groups or f < groups[key]: groups[key] = f
+    fetch(lib, list(groups.values()))
+    levels = sorted({v for _, v in groups})
+    items = []
+    for (_, v), f in groups.items():
+        x = L.trim(L.load(os.path.join(LIB, lib, f), 2))
+        if x is None: continue
+        mag = np.abs(np.fft.rfft(x[int(.05 * L.SR):int(.8 * L.SR)], 1 << 17))
+        hz_per_bin = L.SR / (1 << 17)
+        lo, hi = int(60 / hz_per_bin), int(300 / hz_per_bin)
+        hz = (lo + int(np.argmax(mag[lo:hi]))) * hz_per_bin
+        items.append((int(round(69 + 12 * np.log2(hz / 440))), (levels.index(v) + 1) / len(levels), lib, f))
+    return items
+
 def real_index(lib, folder):
     files = [f for f in listing(lib) if folder.lower() in f.lower() and f.lower().endswith(('.wav', '.flac', '.ogg'))
-             and '/release' not in f.lower() and 'roll' not in os.path.basename(f).lower()
+             and '/release' not in f.lower() and '/rolls/' not in f.lower() and 'roll' not in os.path.basename(f).lower()
              and not any(w in os.path.basename(f).lower() for w in SKIP.get(lib, ()))]
     if lib == 'yr': return unnumbered_index(lib, files)
+    if 'Timpani' in folder: return timpani_index(lib, files)
     found = {}
     for f in files:
         p = parse(f)
@@ -212,14 +280,42 @@ def real_index(lib, folder):
     levels = sorted({lv for _, lv, _ in items})
     return [(m + shift, (levels.index(lv) + 1) / len(levels), lib, f) for m, lv, f in items]
 
-def choose(index, key, rank):
-    near = [e for e in index if abs(e[0] - key) <= 3]
+def level_of(name):
+    base = os.path.splitext(os.path.basename(name))[0]
+    v = re.search(r'_(?:[Vv]el|vl|v)(\d+)(?![\d])', base)
+    if v: return int(v[1])
+    words = [WORDS[w] for w in re.split(r'[_\- ]', base.lower()) if w in WORDS]
+    return words[-1] if words else 3
+
+def matching(lib, pattern):
+    return [f for f in listing(lib) if re.search(pattern, f) and f.lower().endswith(('.wav', '.flac'))]
+
+def shot_index(shots):
+    items = []
+    for lib, pattern, key in shots:
+        found = {}
+        for f in matching(lib, pattern): found.setdefault(level_of(f), f)
+        levels = sorted(found)
+        items += [(key, (i + 1) / len(levels), lib, found[lv]) for i, lv in enumerate(levels)]
+    return items
+
+def detected_index(lib, pattern):
+    files = matching(lib, pattern)
+    fetch(lib, files)
+    items = []
+    for f in files:
+        hz = detect_pitch(L.load(os.path.join(LIB, lib, f), 2))
+        if hz: items.append((int(round(69 + 12 * np.log2(hz / 440))), 1.0, lib, f))
+    return items
+
+def choose(index, key, rank, reach=3):
+    near = [e for e in index if abs(e[0] - key) <= reach]
     if not near: return None
     return min(near, key=lambda e: (abs(e[0] - key), abs(e[1] - rank)))
 
 # ---------------------------------------------------------------- drum kit
 # note: (name, virtuosity path regex, vcsl path regex, transpose, loudness)
-def D(name, vd=None, vc=None, shift=0, loud=.14): return dict(name=name, vd=vd, vc=vc, shift=shift, loud=loud)
+def D(name, vd=None, vc=None, shift=0, loud=.14): return dict(name=name, vd=vd, vc=vc, shift=shift, loud=loud, more=[])
 DRUMS = {
  27: D('High Q'), 28: D('Slap', loud=.18), 29: D('Scratch push'), 30: D('Scratch pull'), 31: D('Sticks'),
  32: D('Square click'), 33: D('Metronome click'), 34: D('Metronome bell'),
@@ -252,6 +348,53 @@ DRUMS = {
 }
 DRUM_LAYERS = [(30, .2), (64, .45), (96, .75), (122, 1.0)]
 
+# SM Drums and Karoryfer kits replace the earlier source wherever they have the sound.
+# note: [(library, path regex)], semitone shift
+SM, KIT = 'SMDrum Stereo \\(Samples\\)/', 'SMD Cymbals Stereo \\(Samples\\)/'
+KITS = {
+ 35: ([('smd', SM + 'Kik_Stereo/'), ('rusty', 'kick_24_nodamp/')], 0),
+ 36: ([('smd', SM + 'Kik_Stereo/'), ('rusty', 'kick_24/')], 0),
+ 37: ([('smd', SM + 'SideStick_Stereo/')], 0),
+ 38: ([('smd', SM + 'Snare65_Reg_Stereo/'), ('snare', '14p_basic/top/')], 0),
+ 40: ([('smd', SM + 'RimShot_Stereo/'), ('snare', '14a_rimshot/top/')], 0),
+ 41: ([('smd', SM + 'Toms_Stereo/Tom4/'), ('swirly', 'Samples/tom_floor/')], -2),
+ 42: ([('smd', KIT + '.*01 Hat Tight 1/'), ('rusty', 'hihat_14/cl/oh/')], 0),
+ 43: ([('smd', SM + 'Toms_Stereo/Tom4/'), ('swirly', 'Samples/tom_floor/')], 0),
+ 44: ([('smd', KIT + '.*05 Hat, Foot/'), ('rusty', 'hihat_14/chik/oh/')], 0),
+ 45: ([('smd', SM + 'Toms_Stereo/Tom3/'), ('swirly', 'Samples/tom_xmed/')], 0),
+ 46: ([('smd', KIT + '.*03 Hat, Open/'), ('swirly', 'Samples/hat_open/')], 0),
+ 47: ([('smd', SM + 'Toms_Stereo/Tom2/'), ('swirly', 'Samples/tom_mlow/')], 0),
+ 48: ([('smd', SM + 'Toms_Stereo/Tom2/'), ('swirly', 'Samples/tom_mhi/')], 2),
+ 49: ([('smd', KIT + 'Crash.*Crash 16 '), ('rusty', 'crash_17/cr/oh/')], 0),
+ 50: ([('smd', SM + 'Toms_Stereo/Tom1/'), ('swirly', 'Samples/tom_vhi/')], 0),
+ 51: ([('smd', KIT + 'Ride.*Ride 20 \\(Samples\\)/'), ('swirly', 'Samples/ride/')], 0),
+ 52: ([('smd', KIT + 'Crash.*China'), ('rusty', 'china_18/cn/oh/')], 0),
+ 53: ([('smd', KIT + 'Ride.*Ride 20 Bell')], 0),
+ 55: ([('swirly', 'Samples/splash/')], 0),
+ 56: ([('swirly', 'Samples/cowbell/')], 0),
+ 57: ([('smd', KIT + 'Crash.*Crash 17 '), ('swirly', 'Samples/crash/')], 0),
+ 59: ([('smd', KIT + 'Ride.*Ride 17 \\(Samples\\)/'), ('rusty', 'ride_22/')], 0),
+ 60: ([('swirly', 'Samples/hbongo/')], 0),
+ 61: ([('swirly', 'Samples/lbongo/')], 0),
+}
+
+# VSCO / VCSL takes added to a drum note: they refine what the note already had
+EXTRA = {
+ 35: [(V, 'VSCO 1 Percussion/drums/bass/bdrum')], 36: [(C, 'Bass Drum 2/bassdrum_hit')],
+ 38: [(C, 'Snare2_HitSN_')], 41: [(C, 'Tom 2/Stick/')], 43: [(C, 'Tom 2/Stick/')], 45: [(C, 'Tom 2/Stick/')],
+ 47: [(C, 'Tom 1/Stick/')], 48: [(C, 'Tom 1/Stick/')], 50: [(C, 'Tom 1/Stick/')],
+ 42: [(C, 'HiHat_HitC_')], 44: [(C, 'HiHat_Close_')], 46: [(C, 'HiHat_HitO_')],
+ 49: [(C, 'Clash Cymbals 1/cymbal_crash1_(?!short)')], 57: [(C, 'Clash Cymbals 2/')],
+ 51: [(C, 'susCymb1_hit_stick')], 53: [(C, 'susCymb1_hit_bell')], 59: [(C, 'susCymb2_hit')],
+ 56: [(C, 'Cowbells/Cowbell1_Normal')], 58: [(C, 'Vibraslap/')],
+ 60: [(C, 'Bongos/BongoH_Hit1')], 61: [(C, 'Bongos/BongoL_Hit1')],
+ 62: [(C, 'Conga/Quinto_HitFM')], 63: [(C, 'Conga/Quinto_HitN')], 64: [(C, 'Conga/Tumba_HitN')],
+ 70: [(V, 'varWood/maraca[1-5]')], 73: [(C, 'Guiro/Guiro_Fast')],
+ 76: [(C, 'Woodblock/wood_click_')], 77: [(C, 'Woodblock/wood_click3')], 80: [(C, 'Triangles/Triangle1_HitM_')],
+}
+# notes that only had GM sets and now use the recording alone
+ONLY_DRUMS = {28: [(C, 'Slapstick/')]}
+
 def drum_index(lib, pattern):
     files = [f for f in listing(lib) if re.search(pattern, f) and f.lower().endswith(('.wav', '.flac'))]
     found = {}
@@ -261,6 +404,8 @@ def drum_index(lib, pattern):
         v = re.search(r'_(?:[Vv]el|vl|v)(\d+)(?![\d])', base)
         r = re.search(r'rr(\d+)|-(\d+)$|_(\d+)$', base)
         level = int(v[1]) if v else int(span[2]) if span and int(span[2]) > 20 else 1
+        if lib in (V, C) and not v: level = level_of(f)
+        if lib == 'smd': level = int(re.match(r'(\d+)', base)[1])               # SM Drums: 01_... is the softest
         take = int(next(g for g in r.groups() if g)) if r else 1
         if level not in found or take < found[level][0]: found[level] = (take, f)
     levels = sorted(found)
@@ -272,13 +417,13 @@ def analyse_drum(job):
     ratio = 2 ** (spec['shift'] / 12)
     for _, lib, f in chosen:
         x = L.load(os.path.join(LIB, lib, f))
-        if spec['shift']: x = np.interp(np.arange(0, len(x) - 1, ratio), np.arange(len(x)), x)
+        if spec['shift'] and lib not in (V, C): x = np.interp(np.arange(0, len(x) - 1, ratio), np.arange(len(x)), x)
         r = L.analyse(x, 0, False, True, False)
         if r:
             results.append(r)
             if raw is None: raw = x
     recorded = len([r for r in results if r])
-    for name in ('gugs', 'fluid') if recorded < 2 else ():          # two real instruments need no GM sets
+    for name in ('gugs', 'fluid') if recorded < 2 and not (note in ONLY_DRUMS and results) else ():
         x = font(name).note(128, 0, note, velocity, 6.0)
         if x is None: continue
         r = L.analyse(x, 0, False, True, False)
@@ -292,7 +437,12 @@ def analyse_drum(job):
 def build_drums(pool):
     jobs = []
     for note, spec in DRUMS.items():
-        indexes = [drum_index(lib, spec[k]) for k, lib in (('vd', 'vdrums'), ('vc', 'vcsl')) if spec[k]]
+        if note in KITS:
+            sources, spec['shift'] = KITS[note]
+            indexes = [drum_index(lib, pattern) for lib, pattern in sources]
+        else:
+            indexes = [drum_index(lib, spec[k]) for k, lib in (('vd', 'vdrums'), ('vc', 'vcsl')) if spec[k]]
+        indexes += [drum_index(lib, pattern) for lib, pattern in EXTRA.get(note, []) + ONLY_DRUMS.get(note, [])]
         for velocity, rank in DRUM_LAYERS:
             chosen = [min(ix, key=lambda e: abs(e[0] - rank)) for ix in indexes if ix]
             for c in chosen: fetch(c[1], [c[2]])
@@ -320,6 +470,19 @@ def build_drums(pool):
 # ---------------------------------------------------------------- melodic programs
 LAYERS = [(32, .15), (64, .4), (96, .7), (120, 1.0)]      # velocity, loudness rank of the recording
 
+def effect(x, kind):
+    """What the libraries do not record is made from their direct signal before the analysis."""
+    peak = np.abs(x).max() + 1e-12
+    lowpass = lambda y, hz: signal.sosfilt(signal.butter(2, hz, 'lowpass', fs=L.SR, output='sos'), y)
+    if kind == 'reverse':                    # the last second of a swell: a cymbal hit played backwards
+        return L.trim(x)[:int(.95 * L.SR)][::-1].copy()
+    if kind == 'mute':                       # palm on the bridge: dull and short
+        return lowpass(x, 2200) * np.exp(-6.9 * np.arange(len(x)) / (0.45 * L.SR))
+    drive = 6 if kind == 'drive' else 28     # guitar amplifier: cut the lows, clip, cabinet roll off
+    y = signal.sosfilt(signal.butter(2, 120, 'highpass', fs=L.SR, output='sos'), x) / peak
+    y = np.tanh(drive * y + .15) - np.tanh(.15)
+    return lowpass(lowpass(y, 4500), 6000) * min(peak, .5)
+
 def analyse_note(job):
     program, spec, key, velocity, chosen = job
     sustained = spec['kind'] == 'S'
@@ -329,10 +492,11 @@ def analyse_note(job):
     raw_key = chosen[0][0] if chosen else key                        # pitch of the reference audio
     for midi, _, lib, f in chosen:                                   # real recordings first
         x = L.load(os.path.join(LIB, lib, f))
+        if spec['fx']: x = effect(x, spec['fx'])
         results.append(L.analyse(x, 440 * 2 ** ((midi - 69) / 12), harmonic, False, sustained))
         if raw is None: raw = x
     recorded = len([r for r in results if r])
-    for name in ('gugs', 'fluid') if recorded < 2 else ():          # two real instruments need no GM sets
+    for name in ('gugs', 'fluid') if recorded < 2 and not (spec['only'] and results) else ():
         if program in PRIMARY_ONLY and name == 'fluid' and results: continue
         x = font(name).note(0, program - 1, key, velocity, hold)
         if x is None: continue
@@ -340,6 +504,12 @@ def analyse_note(job):
         if raw is None: raw = x
     merged = L.combine(results, not harmonic or program in PRIMARY_ONLY)
     if merged is None: return None
+    if spec['share'] is not None and len(results) == 2 and all(results):     # first instrument leads
+        a, b = results
+        n = min(len(a['amp']), len(b['amp']))
+        merged['amp'] = a['amp'].copy()
+        merged['amp'][:n] = (1 - spec['share']) * a['amp'][:n] + spec['share'] * b['amp'][:n]
+        merged['noise'] = (1 - spec['share']) * a['noise'] + spec['share'] * b['noise']
     return key, velocity, L.normalise(merged, .25), len([r for r in results if r]), raw[:int(1.5 * L.SR)].astype(np.float32), raw_key
 
 def keys_of(spec):
@@ -366,10 +536,14 @@ def note_row(prefix, i, key, velocity, r, drum):
 def build_program(program, pool):
     spec = PROGRAMS[program]
     indexes = [real_index(lib, folder) for lib, folder in spec['real']]
+    indexes += [detected_index(lib, pattern) for lib, pattern in spec['detect']]
+    if spec['shots']: indexes.append(shot_index(spec['shots']))
     jobs = []
     for key in keys_of(spec):
         for velocity, rank in LAYERS:
             chosen = [c for c in (choose(ix, key, rank) for ix in indexes) if c]
+            if spec['only'] and not chosen:           # no recording near this key: transpose the nearest one
+                chosen = [c for c in (choose([e for ix in indexes for e in ix], key, rank, 128),) if c]
             for c in chosen: fetch(c[2], [c[3]])
             jobs.append((program, spec, key, velocity, chosen))
     done = {(r[0], r[1]): r for r in pool.map(analyse_note, jobs) if r}
@@ -389,7 +563,7 @@ def build_program(program, pool):
     mid = keys[len(keys) // 2]
     top = LAYERS[-1][0]
     done[mid, top][4].tofile(f'{OUT}/ref{program:03d}.f32')
-    info = dict(program=program, name=spec['name'], key=done[mid, top][5], velocity=top, keys=len(keys), real=[f'{l}: {d}' for (l, d), ix in zip(spec['real'], indexes) if ix],
+    info = dict(program=program, name=spec['name'], key=done[mid, top][5], velocity=top, keys=len(keys), real=[f'{e[0]}: {e[1]}' for e, ix in zip(spec['real'] + spec['detect'], indexes) if ix] + [f'{l}: {d}' for l, d, _ in spec['shots']],
                 sources=int(np.median([r[3] for r in done.values()])))
     json.dump(info, open(f'{OUT}/P{program:03d}.json', 'w'))
     print(f'GM {program:3d} {spec["name"]}: {len(keys)} keys, {info["sources"]} sources per note, vibrato {vib}', flush=True)

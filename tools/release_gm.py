@@ -74,13 +74,13 @@ def main():
         if drum:
             errors = [check(9, 0, n, f'{gen}/refd{n}.f32', tmp) for n in info['notes']]
             s, e = np.mean(errors, axis=0)
-            tag, title = 'gm-drums', f'드럼 키트: GM/GS 타악기 {len(info["notes"])}종 (실제 녹음 기반 {info["real"]}종), 세기 3단계'
+            tag, title = 'gm-drums' + SUFFIX, f'드럼 키트: GM/GS 타악기 {len(info["notes"])}종 (실제 녹음 기반 {info["real"]}종), 세기 4단계'
         else:
             p = info['program']
             s, e = check(0, p - 1, info['key'], f'{gen}/ref{p:03d}.f32', tmp, info.get('velocity', 112))
             real = ', '.join(info['real']) if info['real'] else f'없음 (해당 실제 녹음 라이브러리가 없어 GM 세트 {info["sources"]}종 사용)'
             tag, title = f'gm{p:03d}' + SUFFIX, f'{p}번 {info["name"]}\n\n분석 음원: 음마다 {info["sources"]}세트. 실제 녹음: {real}'
-        if SUFFIX: title += '\n\n이전 버전에서 바뀐 점: 실제 녹음 음원을 바꾸거나 더했고, 세기 단계를 2개에서 4개로 늘렸습니다.'
+        if SUFFIX: title += '\n\n이전 버전에서 바뀐 점: VSCO 2 CE·VCSL 등 실제 녹음 음원을 바꾸거나 더해 다시 분석했습니다.'
         notes = (f'{tag}\n\n{title}\n\n자동 비교(기준 음원과): 음색 차이 {s:.1f} dB, 음량 곡선 차이 {e:.1f} dB. '
                  '귀로 검수하지 않은 상태입니다.\n\nWindows VST3 + 실행 파일 zip, 소스 zip 첨부. 음원 출처는 tools/SOURCES.md.\n')
         open(os.path.join(ROOT, 'RELEASE.md'), 'w').write(notes)
