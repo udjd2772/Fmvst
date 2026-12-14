@@ -161,3 +161,4 @@
 | gm021-v2 | Reed organ / harmonium | 2.4 | 0.5 |
 | gm022-v2 | Accordion | 2.4 | 0.9 |
 | gm023-v2 | Hohner harmonica | 6.5 | 1.4 |
+| gm024-v2 | Bandoneon | 3.1 | 3.1 |
