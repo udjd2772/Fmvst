@@ -120,3 +120,4 @@
 | gm115 | Steel drum | 0.6 | 0.7 |
 | gm116 | Woodblock | 4.7 | 3.9 |
 | gm117 | Taiko drum | 3.8 | 1.4 |
+| gm118 | Melodic tom | 1.3 | 5.1 |
