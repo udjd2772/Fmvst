@@ -181,3 +181,4 @@
 | gm048-v2 | Timpani | 3.4 | 1.9 |
 | gm049-v2 | String ensemble | 0.9 | 2.4 |
 | gm050-v2 | Slow string ensemble | 1.4 | 2.8 |
+| gm051-v2 | Synth strings 1 | 0.4 | 6.2 |
