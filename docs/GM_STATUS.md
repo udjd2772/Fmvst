@@ -71,3 +71,4 @@
 | gm066 | Alto saxophone | 1.3 | 1.1 |
 | gm067 | Tenor saxophone | 1.2 | 0.4 |
 | gm068 | Baritone saxophone | 1.8 | 0.8 |
+| gm069 | Oboe | 8.1 | 1.2 |
