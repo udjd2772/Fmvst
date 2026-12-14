@@ -118,3 +118,4 @@
 | gm113 | Tinkle bell | 0.1 | 0.2 |
 | gm114 | Agogo bells | 4.1 | 1.9 |
 | gm115 | Steel drum | 0.6 | 0.7 |
+| gm116 | Woodblock | 4.7 | 3.9 |
