@@ -164,3 +164,4 @@
 | gm024-v2 | Bandoneon | 3.1 | 3.1 |
 | gm029-v2 | Palm muted guitar | 1.0 | 1.0 |
 | gm030-v2 | Overdriven guitar | 2.6 | 1.0 |
+| gm031-v2 | Distortion guitar | 3.1 | 1.5 |
