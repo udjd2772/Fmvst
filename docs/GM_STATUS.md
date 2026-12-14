@@ -193,3 +193,4 @@
 | gm060-v2 | Harmon muted trumpet | 7.8 | 3.1 |
 | gm061-v2 | French horn | 1.1 | 1.4 |
 | gm062-v2 | Brass section | 1.0 | 1.8 |
+| gm063-v2 | Synth brass 1 | 0.6 | 1.7 |
