@@ -137,3 +137,4 @@
 | gm028-v2 | Clean electric guitar | 1.5 | 4.5 |
 | gm033-v2 | Upright acoustic bass | 2.4 | 0.6 |
 | gm034-v2 | Fingered electric bass | 2.3 | 2.3 |
+| gm035-v2 | Picked electric bass | 4.2 | 4.2 |
