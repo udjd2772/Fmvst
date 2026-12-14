@@ -43,3 +43,4 @@
 | gm038 | Slap bass (pop) | 1.7 | 0.5 |
 | gm039 | Synth bass 1 (analog) | 0.9 | 5.6 |
 | gm040 | Synth bass 2 | 0.3 | 7.2 |
+| gm041 | Solo violin | 3.7 | 1.8 |
