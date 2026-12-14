@@ -96,3 +96,4 @@
 | gm091 | Polysynth pad | 1.6 | 2.3 |
 | gm092 | Choir pad | 4.2 | 1.2 |
 | gm093 | Bowed glass pad | 8.6 | 5.0 |
+| gm094 | Metallic pad | 1.3 | 1.5 |
