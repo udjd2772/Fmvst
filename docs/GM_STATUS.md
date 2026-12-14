@@ -177,3 +177,4 @@
 | gm044-v2 | Contrabass | 0.7 | 0.8 |
 | gm045-v2 | Tremolo strings | 1.0 | 6.5 |
 | gm046-v2 | Pizzicato strings | 3.3 | 4.5 |
+| gm047-v2 | Concert harp | 0.5 | 2.2 |
