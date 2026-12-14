@@ -313,3 +313,4 @@
 | gm037-v4 | Slap bass (thumb) | 3.1 | 0.8 |
 | gm038-v4 | Slap bass (pop) | 0.3 | 0.3 |
 | gm041-v4 | Solo violin | 3.2 | 1.8 |
+| gm042-v4 | Viola | 1.4 | 4.3 |
