@@ -101,3 +101,4 @@
 | gm096 | Sweep pad | 0.2 | 6.1 |
 | gm097 | Rain (synth FX) | 0.1 | 3.0 |
 | gm098 | Soundtrack (synth FX) | 5.2 | 2.6 |
+| gm099 | Crystal (synth FX) | 0.2 | 0.3 |
