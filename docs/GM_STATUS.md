@@ -141,3 +141,4 @@
 | gm066-v2 | Alto saxophone | 1.4 | 0.6 |
 | gm068-v2 | Baritone saxophone | 3.2 | 2.4 |
 | gm-drums | Drum kit | 3.1 | 3.0 |
+| gm004-v2 | Honky-tonk upright | 0.4 | 0.3 |
