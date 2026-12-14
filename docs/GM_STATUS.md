@@ -63,3 +63,4 @@
 | gm058 | Tenor trombone | 4.8 | 1.1 |
 | gm059 | Tuba | 2.4 | 0.8 |
 | gm060 | Harmon muted trumpet | 7.6 | 3.0 |
+| gm061 | French horn | 1.1 | 1.4 |
