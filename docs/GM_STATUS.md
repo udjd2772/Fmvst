@@ -311,3 +311,4 @@
 | gm035-v4 | Picked electric bass | 1.7 | 1.6 |
 | gm036-v4 | Fretless bass | 0.8 | 2.1 |
 | gm037-v4 | Slap bass (thumb) | 3.1 | 0.8 |
+| gm038-v4 | Slap bass (pop) | 0.3 | 0.3 |
