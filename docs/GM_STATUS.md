@@ -298,3 +298,4 @@
 | gm118-v3 | Melodic tom | 2.7 | 3.6 |
 | gm120-v3 | Reverse cymbal | 1.9 | 4.7 |
 | gm123-v3 | Seashore | 2.6 | 0.9 |
+| gm025-v4 | Nylon classical guitar | 1.5 | 2.9 |
