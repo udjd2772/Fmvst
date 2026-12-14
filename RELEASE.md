@@ -1,11 +1,11 @@
-gm036-v3
+gm037-v3
 
-36번 Fretless bass
+37번 Slap bass (thumb)
 
-분석 음원: 음마다 1세트. 실제 녹음: swag: notes/
+분석 음원: 음마다 1세트. 실제 녹음: fashion: notes/
 
 이전 버전에서 바뀐 점: VSCO 2 CE·VCSL 등 실제 녹음 음원을 바꾸거나 더해 다시 분석했습니다.
 
-자동 비교(기준 음원과): 음색 차이 0.3 dB, 음량 곡선 차이 0.4 dB. 귀로 검수하지 않은 상태입니다.
+자동 비교(기준 음원과): 음색 차이 3.1 dB, 음량 곡선 차이 0.8 dB. 귀로 검수하지 않은 상태입니다.
 
 Windows VST3 + 실행 파일 zip, 소스 zip 첨부. 음원 출처는 tools/SOURCES.md.

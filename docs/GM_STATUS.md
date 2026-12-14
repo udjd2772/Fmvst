@@ -276,3 +276,4 @@
 | gm031-v3 | Distortion guitar | 1.3 | 1.2 |
 | gm034-v3 | Fingered electric bass | 1.2 | 0.8 |
 | gm036-v3 | Fretless bass | 0.3 | 0.4 |
+| gm037-v3 | Slap bass (thumb) | 3.1 | 0.8 |
