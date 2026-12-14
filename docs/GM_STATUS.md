@@ -36,3 +36,4 @@
 | gm031 | Distortion guitar | 3.1 | 1.5 |
 | gm032 | Guitar harmonics | 4.0 | 4.8 |
 | gm033 | Upright acoustic bass | 3.7 | 3.0 |
+| gm034 | Fingered electric bass | 0.7 | 2.1 |
