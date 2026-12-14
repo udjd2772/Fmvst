@@ -1,9 +1,12 @@
-gm128
+v1.0
 
-128번 Gunshot
+GM 128음색과 드럼 키트를 모두 담은 버전
 
-분석 음원: 음마다 1세트. 실제 녹음: 없음 (해당 실제 녹음 라이브러리가 없어 GM 세트 1종 사용)
+**받을 파일: `Fmvst-v1.0-windows.zip`** (source.zip에는 exe가 없습니다)
 
-자동 비교(기준 음원과): 음색 차이 2.7 dB, 음량 곡선 차이 2.8 dB. 귀로 검수하지 않은 상태입니다.
+1. zip의 압축을 모두 풉니다.
+2. 단독 실행은 `Standalone\Fmvst.exe`, DAW에서는 `VST3\Fmvst.vst3` 폴더를 `C:\Program Files\Common Files\VST3\`에 복사합니다.
+3. "Windows의 PC 보호" 창이 뜨면 "추가 정보" → "실행"을 누릅니다(코드 서명 없음).
 
-Windows VST3 + 실행 파일 zip, 소스 zip 첨부. 음원 출처는 tools/SOURCES.md.
+Visual C++ 재배포 패키지가 없어도 실행되도록 런타임을 포함했습니다.
+음색은 자동 비교로만 확인했고 귀로 검수하지 않았습니다. 음원 출처는 tools/SOURCES.md.
