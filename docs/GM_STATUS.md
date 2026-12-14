@@ -42,3 +42,4 @@
 | gm037 | Slap bass (thumb) | 3.3 | 1.0 |
 | gm038 | Slap bass (pop) | 1.7 | 0.5 |
 | gm039 | Synth bass 1 (analog) | 0.9 | 5.6 |
+| gm040 | Synth bass 2 | 0.3 | 7.2 |
