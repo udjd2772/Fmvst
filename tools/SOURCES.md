@@ -4,6 +4,7 @@
 | 자료 | 용도 | 라이선스 |
 |---|---|---|
 | [Salamander Grand Piano v3](https://github.com/sfzinstruments/SalamanderGrandPiano), Alexander Holm | 1·2번 | CC BY 3.0 |
+| [Splendid Grand Piano](https://github.com/sfzinstruments/SplendidGrandPiano), AKAI | 1번 (Salamander와 혼합) | 퍼블릭 도메인 |
 | [CP80](https://github.com/sfzinstruments/GregSullivan.E-Pianos), Greg Sullivan | 3번 | CC BY 3.0 |
 | [GeneralUser GS](https://github.com/mrbumpy409/GeneralUser-GS), S. Christian Collins | 4번~, 드럼 | GeneralUser GS License v2.0 |
 | [FluidR3 GM](https://github.com/Jacalz/fluid-soundfont), Frank Wen | 4번~, 드럼 | MIT |
