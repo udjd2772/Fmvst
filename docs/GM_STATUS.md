@@ -89,3 +89,4 @@
 | gm084 | Chiff lead | 0.3 | 3.3 |
 | gm085 | Charang lead | 2.1 | 0.9 |
 | gm086 | Voice lead | 4.3 | 1.2 |
+| gm087 | Fifths lead | 5.1 | 3.3 |
