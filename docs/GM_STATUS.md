@@ -146,3 +146,4 @@
 | gm006-v2 | FM electric piano (DX) | 4.0 | 2.3 |
 | gm007-v2 | French harpsichord | 1.4 | 2.0 |
 | gm008-v2 | Hohner Clavinet | 1.9 | 3.4 |
+| gm009-v2 | Celesta | 0.1 | 0.3 |
