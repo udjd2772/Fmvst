@@ -64,3 +64,4 @@
 | gm059 | Tuba | 2.4 | 0.8 |
 | gm060 | Harmon muted trumpet | 7.6 | 3.0 |
 | gm061 | French horn | 1.1 | 1.4 |
+| gm062 | Brass section | 1.0 | 1.8 |
