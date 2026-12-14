@@ -35,3 +35,4 @@
 | gm030 | Overdriven guitar | 2.6 | 1.0 |
 | gm031 | Distortion guitar | 3.1 | 1.5 |
 | gm032 | Guitar harmonics | 4.0 | 4.8 |
+| gm033 | Upright acoustic bass | 3.7 | 3.0 |
