@@ -207,3 +207,4 @@
 | gm076-v2 | Pan flute | 0.2 | 1.7 |
 | gm077-v2 | Blown bottle | 0.1 | 1.1 |
 | gm078-v2 | Shakuhachi | 2.1 | 2.8 |
+| gm079-v2 | Human whistle | 0.1 | 2.3 |
