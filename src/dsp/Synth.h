@@ -43,6 +43,8 @@ public:
         if (ch == 9) { drumOn(note, velocity); return; }
         const int program = parts[ch].program;
         const Kind& kind = kindOf(parts[ch].bank);
+        const long long since = parts[ch].struck < 0 ? (1LL << 40) : clock - parts[ch].struck;
+        const int before = parts[ch].last;
         slide(ch, program, note);
         const int struck = std::clamp((int)std::lround(velocity * kind.velocity), 1, 127);
         parts[ch].velocity[(size_t)note] = (uint8_t)struck;
@@ -65,12 +67,22 @@ public:
             return;
         }
         for (auto& v : spec) if (v.active && v.channel == ch && v.note == note) { v.held = v.sustained = false; }
-        startVoice(ch, note, struck, program, kind.voice);
+        Variation vary = kind.voice;
+        // playing legato: a note that starts while another is held does not begin again with its attack
+        const bool line = (program >= 40 && program <= 44) || (program >= 56 && program <= 79);
+        if (line)
+            for (const auto& v : spec)
+                if (v.active && v.held && v.channel == ch && v.note != note && std::abs(v.note - note) <= 9) { vary.skip = .07f; vary.attack = .035f; break; }
+        // a hammer-on or pull-off: a quick neighbouring note on a guitar is not picked
+        if (program >= 24 && program <= 31 && since < (long long)(.22 * rate) && std::abs(note - before) >= 1 && std::abs(note - before) <= 4) {
+            vary.skip = .025f; vary.gain *= .62f;
+        }
+        startVoice(ch, note, struck, program, vary, kind.articulation);
         if (kind.layer > 0) {
-            Variation extra = kind.voice;
+            Variation extra = vary;
             extra.pitch = kind.layerRatio; extra.pan = kind.layerPan; extra.gain = kind.layer;
             ++stamp;
-            startVoice(ch, note, struck, program, extra);
+            startVoice(ch, note, struck, program, extra, kind.articulation);
         }
     }
 
@@ -143,6 +155,7 @@ public:
         }
     }
 
+    float userTone = 0, userAttack = 0, userRelease = 1;   // editing knobs: dB per octave, seconds, factor
     float master = 1;                                    // output volume, 0..1.25
     std::array<std::atomic<float>, 16> meter {};         // recent peak of each part, for the display
 
@@ -190,11 +203,13 @@ private:
         }
     }
 
-    void startVoice(int ch, int note, int velocity, int program, const Variation& variation) {
+    void startVoice(int ch, int note, int velocity, int program, Variation variation, bool articulation = false) {
+        // the editing knobs of the display apply to every sound but the pianos
+        variation.tilt += userTone; variation.attack = std::max(variation.attack, userAttack); variation.release *= userRelease;
         if (const Design* design = designFor(program)) {
             makeRoom();
             slot(spec).startDesign(ch, note, velocity, *design, program, stamp, variation);
-        } else if (const SpecPatch* patch = spectralPatch(program)) {
+        } else if (const SpecPatch* patch = (articulation ? spectralPatch(program + 200) : nullptr) ? spectralPatch(program + 200) : spectralPatch(program)) {
             makeRoom();
             slot(spec).start(ch, note, velocity, *patch, program, stamp, variation);
         }

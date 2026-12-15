@@ -11,9 +11,9 @@ private:
     void timerCallback() override;
     FmvstProcessor& processor;
     juce::ComboBox sounds, variations;
-    std::array<juce::Slider, 4> knobs;
-    std::array<juce::Label, 4> labels;
-    std::array<std::unique_ptr<juce::SliderParameterAttachment>, 4> links;
+    std::array<juce::Slider, 7> knobs;
+    std::array<juce::Label, 7> labels;
+    std::array<std::unique_ptr<juce::SliderParameterAttachment>, 7> links;
     Lcd lcd;
     juce::Slider volume;
     std::unique_ptr<juce::SliderParameterAttachment> volumeLink;

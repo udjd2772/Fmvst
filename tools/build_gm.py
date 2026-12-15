@@ -26,6 +26,7 @@ def P(name, kind='S', mode='H', rel=.25, width=.15, lo=36, hi=96, real=(), fx=No
     return dict(name=name, kind=kind, mode=mode, release=rel, width=width, lo=lo, hi=hi, real=list(real), fx=fx, share=share,
                 only=False, shots=[], detect=[])
 V, C = 'vsco', 'vcsl'
+S = 'sso'              # Sonatina Symphonic Orchestra
 PROGRAMS = {
  4: P('Honky-tonk upright', 'D', lo=28, hi=96, real=[(C, 'Upright Piano, Knight/Sustains')]),
  5: P('Rhodes electric piano', 'D', lo=28, hi=96, real=[('jr', 'jRhodes3d-mono/'), ('gs', 'Wurlitzer EP200/')], share=.3),
@@ -134,7 +135,8 @@ PROGRAMS = {
 ADD = {
  4: [(V, 'Keys/Upright Nr1')],
  7: [(C, 'Harpsichord, Italian/Sustains'), (C, 'Harpsichord, English/Sustains/Normal')],
- 20: [(C, 'Renaissance Organ/Full')],
+ 20: [(C, 'Renaissance Organ/Full'), (S, 'Samples/Organ/great-opendiapason8ft')],
+ 47: [(S, 'Samples/Harp/')],
  23: [(C, 'Harmonica-Hohner-Super64/Sustains/Normal')],
  44: [(V, 'Solo Contrabass/SusNV')],
  58: [(V, 'OldTrombone/Sustain')],
@@ -146,6 +148,11 @@ ADD = {
 # ... and programs that had only GM sets before: the recording takes their place
 REPLACE = {
  8: [(C, 'TX81Z/Clavisynth')],
+ 9: [(S, 'Samples/Celeste/')],
+ 21: [(S, 'Organ/swell-gedact8ft')],
+ 53: [(S, 'Samples/Chorus/')],
+ 54: [(S, 'chorus-female')],
+ 70: [(S, 'Cor Anglais/')],
  62: [(V, 'Brass/Trumpet/sus'), (V, 'OldTrombone/Sustain'), (V, 'F Horn/sus'), (V, 'Brass/Tuba/sus')],
  108: [(C, 'Dan Tranh/Normal')],
  111: [(V, 'Solo Violin/Arco Vib')],
@@ -160,6 +167,25 @@ SHOTS = {
  123: [(C, 'Ocean Drum/OceanDrum_Sus', 60)],
 }
 DETECT = {20: [(V, 'Keys/Organ/Loud/Rode_Man3Open')]}      # pitched files without a note name
+# articulations (bank 3 of the variations): the same instrument played another way, from other recordings
+ALT = {
+ 41: ('Solo violin, spiccato', 'D', [(V, 'Solo Violin/spic')]),
+ 42: ('Viola, spiccato', 'D', [(V, 'Viola Section/spic')]),
+ 43: ('Cello, spiccato', 'D', [(V, 'Cello Section/spic')]),
+ 44: ('Contrabass, spiccato', 'D', [(V, 'Solo Contrabass/Spic')]),
+ 57: ('Muted trumpet', 'S', [(V, 'Trumpet/straightM-sus')]),
+ 58: ('Trombone, staccato', 'D', [(V, 'Tenor Trombone/stac')]),
+ 61: ('Muted horn', 'S', [(V, 'F Horn/mute')]),
+ 62: ('Brass, staccato', 'D', [(V, 'Trumpet/stac'), (V, 'Tenor Trombone/stac'), (V, 'F Horn/stac')]),
+ 69: ('Oboe, staccato', 'D', [(V, 'Oboe/Stacc')]),
+ 71: ('Bassoon, staccato', 'D', [(V, 'Bassoon/stac')]),
+ 72: ('Clarinet, staccato', 'D', [(V, 'Clarinet/stac')]),
+ 73: ('Piccolo, staccato', 'D', [(V, 'Piccolo/Stac')]),
+ 74: ('Flute, staccato', 'D', [(V, 'Flute/stac')]),
+ 20: ('Church organ, quiet', 'S', [(C, 'Pipe Organ/Quiet'), (S, 'Samples/Organ/swell-gedact8ft')]),
+}
+for n, (title, kind, real) in ALT.items():
+    PROGRAMS[200 + n] = dict(PROGRAMS[n], name=title, kind=kind, real=real, only=True, shots=[], detect=[], release=.12 if kind == 'D' else PROGRAMS[n]['release'])
 for n, extra in ADD.items(): PROGRAMS[n]['real'] += extra
 for n, extra in REPLACE.items(): PROGRAMS[n].update(real=extra, only=True)
 for n, extra in SHOTS.items(): PROGRAMS[n].update(shots=extra, only=True)
@@ -179,7 +205,7 @@ def fetch(lib, files):
     for i in range(0, len(missing), 40):
         subprocess.run(['git', '-C', root, 'checkout', '-q', 'HEAD', '--'] + missing[i:i+40], check=True)
 
-WORDS = {'pp': 1, 'p': 2, 'soft': 2, 'mp': 3, 'med': 4, 'mf': 4, 'f': 5, 'loud': 5, 'ff': 6, 'fff': 7}
+WORDS = {'pp': 1, 'p': 2, 'soft': 2, 'hard': 5, 'mp': 3, 'med': 4, 'mf': 4, 'f': 5, 'loud': 5, 'ff': 6, 'fff': 7}
 # files of a library that are not plain notes (releases, noises, second microphones)
 SKIP = {'shiny': ('release', 'mute', 'perc'), 'emily': ('release', 'noise'), 'weresax': ('_dnm',),
         'bear': ('open_', 'close_', 'single_cycle', '_vl', 'subtone')}   # its _vl files are half second notes
@@ -189,10 +215,12 @@ def parse(name):
     base = os.path.splitext(os.path.basename(name))[0]
     j = re.match(r'A_(\d{3})__[A-G]#?-?\d_(\d)', base)                      # jRhodes: midi number, level
     if j: return int(j[1]), int(j[2]), 1
+    o = re.match(r'(\d{3})-[A-G]#?$', base)                                   # Sonatina organ: midi number
+    if o: return int(o[1]), 3, 1
     base = re.sub(r'(?<![A-Za-z])([A-G])s(\d)', r'\1#\2', base)            # Gs3 is G sharp
     m = None
     for m in re.finditer(r'(?<![A-Za-z])([A-G])(#|b)?(-?\d)(?![\d])', base): pass
-    if not m: m = re.search(r'(?:^|_)([a-g])(b|#)?(\d)(?=_|$)', base)      # lower case names: bb2 is B flat
+    if not m: m = re.search(r'(?:^|[_-])([a-g])(b|#)?(\d)(?=[_-]|$)', base)      # lower case names: bb2 is B flat
     if not m:
         w = re.match(r'(?:\d+ )?([a-g])(b|#)?(\d)(pp|p|mp|mf|f|ff)$', base)     # Wurlitzer: ab4f
         if w:

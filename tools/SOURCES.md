@@ -20,6 +20,7 @@
 | Karoryfer [Black and Blue Basses](https://github.com/sfzinstruments/karoryfer.black-and-blue-basses), [Fashionbass](https://github.com/sfzinstruments/karoryfer.fashionbass), [Swagbass](https://github.com/sfzinstruments/karoryfer.swagbass) | 34·36~38번 | 각 저장소의 LICENSE |
 | [SM Drums](https://github.com/sfzinstruments/SMDrums) | 드럼 | 저장소에 라이선스 파일이 없음 (재배포 전 확인 필요) |
 | Karoryfer [Big Rusty Drums](https://github.com/sfzinstruments/karoryfer.big-rusty-drums), [Swirly Drums](https://github.com/sfzinstruments/karoryfer.swirly-drums), [Frankensnare](https://github.com/sfzinstruments/karoryfer.frankensnare) | 드럼 | 각 저장소의 LICENSE |
+| [Sonatina Symphonic Orchestra](https://github.com/peastman/sso), Peter Eastman 편집 (원 제작 Mattias Westlund 외) | 9·20·21·47·53·54·70번과 연주법 변형(20) | Creative Commons Sampling Plus 1.0 (저장소 LICENSE 참조) |
 
 GeneralUser GS의 라이선스 문서는 일부 샘플의 원출처를 확신할 수 없다고 밝히고 있습니다. 상업 배포 전에 확인하세요.
 

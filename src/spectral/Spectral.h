@@ -42,6 +42,7 @@ struct Variation {
     float release = 1;        // factor on the release time
     float decay = 1;          // factor on the speed of the decay
     float tilt = 0;           // dB per octave above the fundamental
+    float skip = 0;           // seconds of the onset left out: a note joined to the one before it
 };
 
 // Synth sounds (programs 81-104) are not fitted to anything: they are designed here.
@@ -121,7 +122,7 @@ public:
     void start(int ch, int n, int velocity, const SpecPatch& p, int prog, uint64_t stamp, const Variation& v = {}, int round = 0) {
         channel = ch; note = n; program = prog; age = stamp; patch = &p; design = nullptr; var = v;
         noteHz = 440.0 * std::pow(2.0, (n - 69) / 12.0);
-        active = held = true; sustained = dying = false; t = 0; releaseGain = 1; fade = 1; level = 1;
+        active = held = true; sustained = dying = false; t = var.skip; releaseGain = 1; fade = 1; level = 1;
         rng = (uint32_t)stamp * 2654435761u | 1u;
 
         int k = 0;
@@ -180,7 +181,7 @@ public:
         float tail = 1;
         if (end > kTimes[kFrames - 1] && !patch->sustained) tail = std::exp(-(end - kTimes[kFrames - 1]) * 1.5f);
         float g = gain * releaseGain * tail;
-        if (var.attack > 0) g *= std::min(1.f, float((t + n / sr) / var.attack));
+        if (var.attack > 0) g *= std::min(1.f, float((t - var.skip + n / sr) / var.attack));
 
         const float cents = 10.f * (main->pitch[f] * (1 - x) + main->pitch[f + 1] * x);
         const double depth = patch->vibratoCents * std::min(1.0, std::max(0.0, t - .15) * 2.5) + modWheel * 35;

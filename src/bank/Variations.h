@@ -10,6 +10,7 @@ struct Kind {
     float layer, layerRatio, layerPan;      // a second voice: level (0 = none), frequency factor, place
     float reverb, chorus;     // added sends
     float velocity;           // factor on the velocity
+    bool articulation = false; // play the other recording of the instrument (spiccato, muted, ...) where there is one
 };
 
 constexpr Kind kKinds[] = {
@@ -21,6 +22,7 @@ constexpr Kind kKinds[] = {
  {16, "Soft",     {1, 1, 0, .09f, 1.3f, 1, -1.5f},  0, 1, 0,          .05f, 0,  .8f},
  {24, "Long",     {1, 1, 0, 0, 4.f, .55f, 0},       0, 1, 0,          .15f, 0,  1},
  {32, "Ambient",  {1, .95f, 0, 0, 2.f, 1, -.7f},    0, 1, 0,          .45f, .25f, 1},
+ {3,  "Articulation", {},                         0, 1, 0,          0, 0,     1, true},
 };
 constexpr int kKindCount = (int)(sizeof(kKinds) / sizeof(kKinds[0]));
 

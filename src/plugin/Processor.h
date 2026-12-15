@@ -33,6 +33,7 @@ public:
     void setBank(int value) { bank = value; pending = true; }
     std::array<juce::AudioParameterFloat*, 4> piano {};   // brightness, warmth, resonance, space
     juce::AudioParameterFloat* volume = nullptr;          // master volume
+    std::array<juce::AudioParameterFloat*, 3> edit {};    // tone, attack, release for every sound but the pianos
 
     void requestReset() { resetRequested = true; }        // all notes off and GM reset, done on the audio thread
 

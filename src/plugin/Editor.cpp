@@ -21,11 +21,11 @@ FmvstEditor::FmvstEditor(FmvstProcessor& p)
     reset.onClick = [this] { processor.requestReset(); };
     addAndMakeVisible(reset);
     addAndMakeVisible(keyboard);
-    const char* names[4] = {"Brightness", "Warmth", "Resonance", "Space"};
-    for (size_t i = 0; i < 4; ++i) {
+    const char* names[7] = {"Brightness", "Warmth", "Resonance", "Space", "Tone", "Attack", "Release"};
+    for (size_t i = 0; i < 7; ++i) {
         knobs[i].setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
         knobs[i].setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
-        links[i] = std::make_unique<juce::SliderParameterAttachment>(*p.piano[i], knobs[i]);
+        links[i] = std::make_unique<juce::SliderParameterAttachment>(i < 4 ? *p.piano[i] : *p.edit[i - 4], knobs[i]);
         labels[i].setText(names[i], juce::dontSendNotification);
         labels[i].setJustificationType(juce::Justification::centred);
         addAndMakeVisible(knobs[i]);
@@ -53,8 +53,9 @@ void FmvstEditor::resized() {
     volume.setBounds(top);
     area.removeFromTop(6);
     auto row = area.removeFromTop(90);
-    for (size_t i = 0; i < 4; ++i) {   // piano controls, applied from the next note
-        auto cell = row.removeFromLeft(110);
+    for (size_t i = 0; i < 7; ++i) {   // 1-4 piano voicing, 5-7 for all other sounds; applied from the next note
+        if (i == 4) row.removeFromLeft(20);
+        auto cell = row.removeFromLeft(96);
         labels[i].setBounds(cell.removeFromBottom(20));
         knobs[i].setBounds(cell);
     }

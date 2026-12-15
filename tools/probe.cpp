@@ -10,6 +10,7 @@ int main(int argc, char** argv) {
     auto s = std::make_unique<fmvst::Synth>();
     s->prepare(48000);
     const int ch = std::atoi(argv[1]), n = (int)(std::atof(argv[5]) * 48000);
+    if (argc > 7) s->controller(ch, 0, std::atoi(argv[7]));          // optional bank
     s->programChange(ch, std::atoi(argv[2]));
     s->controller(ch, 91, 0);
     s->noteOn(ch, std::atoi(argv[3]), std::atoi(argv[4]));
