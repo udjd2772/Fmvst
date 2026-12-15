@@ -53,12 +53,14 @@ void FmvstProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
 }
 
 void FmvstProcessor::handle(const juce::MidiMessage& m) {
-    if (m.isSysEx()) {                                   // GM or GS reset
-        const auto* d = m.getSysExData();
-        const int size = m.getSysExDataSize();
-        const bool gm = size >= 4 && d[0] == 0x7e && d[2] == 0x09 && d[3] == 0x01;
-        const bool gs = size >= 8 && d[0] == 0x41 && d[2] == 0x42 && d[4] == 0x40 && d[5] == 0x00 && d[6] == 0x7f;
-        if (gm || gs) { synth.reset(); current = 0; bank = 0; note(5, 0, gs, 0); }
+    if (m.isSysEx()) {                                   // GM, GS and XG resets, master volume and tuning
+        const int kind = synth.sysex(m.getSysExData(), m.getSysExDataSize());
+        if (kind) { current = 0; bank = 0; note(5, 0, kind == 2, 0); }
+        return;
+    }
+    const auto* raw = m.getRawData();
+    if (m.getRawDataSize() == 1 && raw[0] == 0xff) {      // system reset
+        synth.reset(); current = 0; bank = 0; note(5, 0, 0, 0);
         return;
     }
     const int ch = m.getChannel() - 1;
@@ -70,6 +72,8 @@ void FmvstProcessor::handle(const juce::MidiMessage& m) {
         note(2, ch, m.getProgramChangeNumber(), 0);
         if (ch == 0) current = m.getProgramChangeNumber();
     }
+    else if (m.isChannelPressure()) synth.channelPressure(ch, m.getChannelPressureValue());
+    else if (m.isAftertouch()) synth.polyPressure(ch, m.getNoteNumber(), m.getAfterTouchValue());
     else if (m.isPitchWheel()) { synth.pitchWheel(ch, m.getPitchWheelValue()); note(4, ch, m.getPitchWheelValue() >> 7, 0); }
     else if (m.isController()) {
         synth.controller(ch, m.getControllerNumber(), m.getControllerValue());

@@ -31,7 +31,7 @@ public:
         concert = voicing == 0;
         if (voicing == 2) { startCp80(ch, n, velocity, tone, stamp); return; }
         using namespace pianodata;
-        channel = ch; note = n; age = stamp; active = held = true; sustained = dying = false;
+        channel = ch; note = n; age = stamp; active = held = true; sustained = dying = false; tuned = 1; detune = 1;
         damping = false; t = 0; count = 0; level = 1; fade = 1; rng = (uint32_t)stamp * 2654435761u | 1u;
 
         const int key = std::clamp(n, 21, 108);   // outside the keyboard: transpose the end keys
@@ -135,7 +135,7 @@ public:
     // Electric grand: the recorded partials of the nearest key, with their measured phases.
     void startCp80(int ch, int n, int velocity, const PianoTone& tone, uint64_t stamp) {
         using namespace cpdata;
-        channel = ch; note = n; age = stamp; active = held = true; sustained = dying = false;
+        channel = ch; note = n; age = stamp; active = held = true; sustained = dying = false; tuned = 1; detune = 1;
         damping = false; t = 0; count = 0; level = 1; fade = 1; rng = (uint32_t)stamp * 2654435761u | 1u;
 
         int key = 0;
@@ -176,6 +176,19 @@ public:
     }
 
     void release() { held = false; }
+
+    // Pitch bend and tuning: the oscillators turn a little faster or slower. Only calls with a change of 0.3 cent or more do the work.
+    void retune(double ratio) {
+        const double rel = ratio / tuned;
+        if (std::fabs(std::log2(rel)) * 1200 < .3 || used <= 0) return;
+        for (int i = 0; i < used; ++i) {
+            const double c = cr[i], s = ci[i], mag = std::sqrt(c * c + s * s);
+            if (mag <= 0) continue;
+            const double a = std::atan2(s, c) * rel;
+            cr[i] = float(mag * std::cos(a)); ci[i] = float(mag * std::sin(a));
+        }
+        tuned = ratio;
+    }
     void retrigger() { held = sustained = false; damp(.3); }   // same key struck again
     void kill() { if (!dying) { dying = true; fadeStep = float(1.0 / (.006 * sr)); } }
 
@@ -244,6 +257,10 @@ private:
 public:
     bool concert = true;
     int voicing = 0;
+    double detune = 1;                   // tuning of this note (octave tuning tables, key shift), applied by the synth
+private:
+    double tuned = 1;                    // pitch factor the oscillators are running at
+public:
 private:
 
     // level: RMS of the band during the first 30 ms

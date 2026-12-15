@@ -8,6 +8,7 @@
 #include "Designs.h"
 #include <atomic>
 #include <array>
+#include <cstdint>
 
 namespace fmvst {
 class Synth {
@@ -17,6 +18,8 @@ public:
     static constexpr int kDrumSlots = 64;
 
     PianoTone tone;                  // piano voicing, may change between blocks
+
+    Synth() { parts[9].drum = true; }
 
     // Keeps programs and controllers, so a host restarting audio does not change the sounds.
     void prepare(double newRate) {
@@ -34,45 +37,62 @@ public:
 
     void reset() {                   // GM system on
         for (int ch = 0; ch < 16; ++ch) parts[ch] = {};
+        parts[9].drum = true;
+        sysVolume = 1; masterFine = 0; masterCoarse = 0; transpose = 0;
         prepare(rate);
     }
 
     void noteOn(int ch, int note, int velocity) {
+        if ((unsigned)ch > 15u || (unsigned)note > 127u) return;
         if (velocity <= 0) { noteOff(ch, note); return; }
+        velocity = std::min(velocity, 127);
         ++stamp;
-        if (ch == 9) { drumOn(note, velocity); return; }
-        const int program = parts[ch].program;
-        const Kind& kind = kindOf(parts[ch].bank);
-        const long long since = parts[ch].struck < 0 ? (1LL << 40) : clock - parts[ch].struck;
-        const int before = parts[ch].last;
+        auto& part = parts[ch];
+        if (part.drum) { drumOn(ch, note, velocity); return; }
+        const int program = part.program;
+        const Kind& kind = kindOf(part.bank);
+        const long long since = part.struck < 0 ? (1LL << 40) : clock - part.struck;
+        const int before = part.last;
         slide(ch, program, note);
-        const int struck = std::clamp((int)std::lround(velocity * kind.velocity), 1, 127);
-        parts[ch].velocity[(size_t)note] = (uint8_t)struck;
+        const int struck = std::clamp((int)std::lround(velocity * kind.velocity * (part.soft ? .8f : 1.f)), 1, 127);
+        part.velocity[(size_t)note] = (uint8_t)struck;
+        if (part.sostenuto) part.sost[(size_t)note] = false;       // a key struck after the pedal went down is not caught by it
+        const double detune = noteDetune(ch, note);
         if (program <= 2) {
             for (auto& v : piano) if (v.active && v.channel == ch && v.note == note) v.retrigger();
             PianoTone voiced = tone;              // the piano takes a variation through its voicing
-            voiced.brightness = std::clamp(voiced.brightness + .13f * kind.voice.tilt, 0.f, 1.f);
+            voiced.brightness = std::clamp(voiced.brightness + .13f * kind.voice.tilt + (part.brightness - 64) / 127.f * .5f - (part.soft ? .06f : 0.f), 0.f, 1.f);
             voiced.warmth = std::clamp(voiced.warmth - .08f * kind.voice.tilt, 0.f, 1.f);
             voiced.space = std::clamp(voiced.space + kind.reverb, 0.f, 1.f);
             if (kind.voice.release > 1) voiced.resonance = std::min(1.f, voiced.resonance + .3f);
             makeRoom();
-            slot(piano).start(ch, note, struck, voiced, stamp, program);
+            auto& first = slot(piano);
+            first.start(ch, note, struck, voiced, stamp, program);
+            first.detune = detune;
             if (kind.layer > 0) {                 // pianos have one voice per key: the layer is a second hammer
                 const int other = note + (kind.layerRatio > 1.5f ? 12 : 0);
                 if (other != note && other < 128) {
                     makeRoom();
-                    slot(piano).start(ch, other, std::max(1, (int)(struck * .6f)), voiced, stamp + 1, program);
+                    auto& second = slot(piano);
+                    second.start(ch, other, std::max(1, (int)(struck * .6f)), voiced, stamp + 1, program);
+                    second.detune = noteDetune(ch, other);
                 }
             }
             return;
         }
         for (auto& v : spec) if (v.active && v.channel == ch && v.note == note) { v.held = v.sustained = false; }
         Variation vary = kind.voice;
+        vary.pitch *= (float)detune;
+        // sound controllers: brightness (74), release (72), attack (73), decay (75)
+        vary.tilt += (part.brightness - 64) / 64.f * 3.f - (part.soft ? .8f : 0.f);
+        vary.release *= std::pow(2.f, (part.releaseTime - 64) / 32.f);
+        vary.decay *= std::pow(2.f, (64 - part.decayTime) / 48.f);
+        if (part.attackTime > 64) vary.attack = std::max(vary.attack, (part.attackTime - 64) / 63.f * .5f);
         // playing legato: a note that starts while another is held does not begin again with its attack
         const bool line = (program >= 40 && program <= 44) || (program >= 56 && program <= 79);
         if (line)
             for (const auto& v : spec)
-                if (v.active && v.held && v.channel == ch && v.note != note && std::abs(v.note - note) <= 9) { vary.skip = .07f; vary.attack = .035f; break; }
+                if (v.active && v.held && v.channel == ch && v.note != note && std::abs(v.note - note) <= 9) { vary.skip = .07f; vary.attack = std::max(vary.attack, .035f); break; }
         // a hammer-on or pull-off: a quick neighbouring note on a guitar is not picked
         if (program >= 24 && program <= 31 && since < (long long)(.22 * rate) && std::abs(note - before) >= 1 && std::abs(note - before) <= 4) {
             vary.skip = .025f; vary.gain *= .62f;
@@ -80,33 +100,51 @@ public:
         startVoice(ch, note, struck, program, vary, kind.articulation);
         if (kind.layer > 0) {
             Variation extra = vary;
-            extra.pitch = kind.layerRatio; extra.pan = kind.layerPan; extra.gain = kind.layer;
+            extra.pitch *= kind.layerRatio; extra.pan = kind.layerPan; extra.gain = kind.layer;
             ++stamp;
             startVoice(ch, note, struck, program, extra, kind.articulation);
         }
     }
 
     void noteOff(int ch, int note) {
-        if (ch == 9) return;
+        if ((unsigned)ch > 15u || (unsigned)note > 127u) return;
+        auto& part = parts[ch];
+        if (part.drum) return;
+        const bool hold = part.pedal || (part.sostenuto && part.sost[(size_t)note]);
         for (auto& v : piano)
-            if (v.active && v.held && v.channel == ch && v.note == note) { v.sustained = parts[ch].pedal; v.release(); }
+            if (v.active && v.held && v.channel == ch && v.note == note) { v.sustained = hold; v.release(); }
         bool released = false;
         for (auto& v : spec)
             if (v.active && v.held && v.channel == ch && v.note == note) {
-                v.sustained = parts[ch].pedal; v.release(); released = v.level > .004f;
+                v.sustained = hold; v.release(); released = v.level > .004f;
             }
-        parts[ch].quiet = clock;
+        part.quiet = clock;
         // the finger leaving a string, the jack falling back onto it
-        const int program = parts[ch].program;
+        const int program = part.program;
         const SpecPatch* noise = program >= 24 && program <= 31 ? &kGuitarRelease
                                : program >= 32 && program <= 37 ? &kBassRelease
                                : program == 6 || program == 7 ? &kKeyRelease : nullptr;
-        if (noise && released && !parts[ch].pedal) playNoise(ch, *noise, parts[ch].velocity[(size_t)note]);
+        if (noise && released && !hold) playNoise(ch, *noise, part.velocity[(size_t)note]);
     }
 
-    void programChange(int ch, int program) { parts[ch].program = program & 127; }
-    int program(int ch) const { return parts[ch].program; }
-    void pitchWheel(int ch, int value) { parts[ch].wheel = (value - 8192) / 8192.0; updateBend(ch); }
+    void programChange(int ch, int program) {
+        if ((unsigned)ch > 15u) return;
+        auto& p = parts[ch];
+        p.program = program & 127;
+        // bank 120 (GM2) and 127 (XG) select percussion, any other bank gives the channel back
+        if (p.bank == 120 || p.bank == 127) { p.drum = true; p.bankDrum = true; }
+        else if (p.bankDrum) { p.drum = ch == 9; p.bankDrum = false; }
+        updateBend(ch);
+    }
+    int program(int ch) const { return parts[(size_t)ch].program; }
+    bool isDrum(int ch) const { return parts[(size_t)ch].drum; }
+    void pitchWheel(int ch, int value) {
+        if ((unsigned)ch > 15u) return;
+        parts[ch].wheel = (std::clamp(value, 0, 16383) - 8192) / 8192.0; updateBend(ch);
+    }
+    void channelPressure(int ch, int value) { if ((unsigned)ch <= 15u) parts[ch].pressure = std::clamp(value, 0, 127) / 127.f; }
+    // Polyphonic pressure has no voice of its own to act on here: it counts as pressure on the channel.
+    void polyPressure(int ch, int, int value) { channelPressure(ch, value); }
 
     int activeVoices() const {
         int n = 0;
@@ -117,42 +155,114 @@ public:
     }
 
     void controller(int ch, int cc, int value) {
+        if ((unsigned)ch > 15u || (unsigned)cc > 127u) return;
+        value = std::clamp(value, 0, 127);
         auto& p = parts[ch];
         const float x = value / 127.f;
         switch (cc) {
         case 0: p.bank = value; break;
+        case 32: p.bankLsb = value; break;
         case 1: p.mod = x; break;
         case 7: p.volume = x; break;
         case 10: p.pan = x; break;
         case 11: p.expression = x; break;
         case 91: p.reverb = x; break;
         case 93: p.chorus = x; break;
-        case 6: if (p.rpnMsb == 0 && p.rpnLsb == 0) { p.range = value; updateBend(ch); } break;
-        case 98: case 99: p.rpnMsb = p.rpnLsb = 127; break;
-        case 100: p.rpnLsb = value; break;
-        case 101: p.rpnMsb = value; break;
+        case 71: break;                                     // resonance: no filter to apply it to
+        case 72: p.releaseTime = value; break;
+        case 73: p.attackTime = value; break;
+        case 74: p.brightness = value; break;
+        case 75: p.decayTime = value; break;
+        case 77: p.vibratoDepth = value; break;
+        case 6: p.dataMsb = value; dataEntry(ch); break;
+        case 38: p.dataLsb = value; dataEntry(ch); break;
+        case 96: case 97: dataStep(ch, cc == 96 ? 1 : -1); break;
+        case 98: p.mode = 2; p.nrpnLsb = value; p.dataMsb = p.dataLsb = 0; break;
+        case 99: p.mode = 2; p.nrpnMsb = value; p.dataMsb = p.dataLsb = 0; break;
+        case 100: p.mode = 1; p.rpnLsb = value; p.dataMsb = p.dataLsb = 0; break;
+        case 101: p.mode = 1; p.rpnMsb = value; p.dataMsb = p.dataLsb = 0; break;
         case 64:
             p.pedal = value >= 64;
-            if (!p.pedal) {
-                for (auto& v : piano) if (v.channel == ch) v.sustained = false;
-                for (auto& v : spec) if (v.channel == ch) v.sustained = false;
+            if (!p.pedal) refreshSustain(ch);
+            break;
+        case 66:
+            if (value >= 64 && !p.sostenuto) {              // catches the notes that sound now
+                p.sostenuto = true; p.sost.fill(false);
+                for (const auto& v : piano) if (v.active && v.channel == ch && (v.held || v.sustained)) p.sost[(size_t)v.note & 127] = true;
+                for (const auto& v : spec) if (v.active && v.channel == ch && v.note >= 0 && (v.held || v.sustained)) p.sost[(size_t)v.note & 127] = true;
+            } else if (value < 64 && p.sostenuto) {
+                p.sostenuto = false; p.sost.fill(false); refreshSustain(ch);
             }
             break;
+        case 67: p.soft = value >= 64; break;
         case 120:
             for (auto& v : spec) if (v.channel == ch) v.kill();
-            if (ch == 9) for (auto& d : drums) d.kill();
-            else {
-                for (auto& v : piano) if (v.channel == ch) v.kill();
-                prepareSympathetic();
-            }
+            if (p.drum) for (auto& d : drums) d.kill();
+            for (auto& v : piano) if (v.channel == ch) v.kill();
+            if (!p.drum) prepareSympathetic();
             break;
-        case 121: p.mod = 0; p.expression = 1; p.wheel = 0; p.rpnMsb = p.rpnLsb = 127; updateBend(ch); controller(ch, 64, 0); break;
-        case 123:
-            for (auto& v : piano) if (v.channel == ch) { v.held = false; v.sustained = false; }
-            for (auto& v : spec) if (v.channel == ch) { v.held = false; v.sustained = false; }
+        case 121:                                           // reset all controllers: tuning and range stay as they are
+            p.mod = 0; p.pressure = 0; p.expression = 1; p.wheel = 0; p.mode = 1; p.rpnMsb = p.rpnLsb = 127;
+            p.soft = false; p.sostenuto = false; p.sost.fill(false); p.pedal = false;
+            updateBend(ch); refreshSustain(ch);
+            break;
+        case 123: case 124: case 125: case 126: case 127:   // all notes off, and the mode messages that imply it
+            for (auto& v : piano) if (v.channel == ch && v.held) { v.sustained = p.pedal; v.release(); }
+            for (auto& v : spec) if (v.channel == ch && v.held) { v.sustained = p.pedal; v.release(); }
             break;
         default: break;
         }
+    }
+
+    // System exclusive without the F0 and F7 bytes. Returns 1 for a reset to GM, 2 for a GS reset, 3 for XG, 0 otherwise.
+    int sysex(const uint8_t* d, int size) {
+        if (!d || size < 3) return 0;
+        for (int i = 0; i < size; ++i) if (d[i] > 127) return 0;      // not valid data
+        // universal non-real-time: GM on / off, GM2 on
+        if (d[0] == 0x7e && size >= 4 && d[2] == 0x09 && (d[3] == 1 || d[3] == 2 || d[3] == 3)) { reset(); return 1; }
+        // universal real-time: master volume and tuning, octave tuning tables
+        if (d[0] == 0x7f && size >= 6 && d[2] == 0x04) {
+            const int value = d[4] | d[5] << 7;
+            if (d[3] == 1) { sysVolume = value / 16383.f; return 0; }
+            if (d[3] == 3) { masterFine = (value - 8192) / 8192.0 * 100; retuneAll(); return 0; }
+            if (d[3] == 4) { masterCoarse = d[5] - 64; retuneAll(); return 0; }
+        }
+        if ((d[0] == 0x7f || d[0] == 0x7e) && size >= 8 && d[2] == 0x08 && (d[3] == 8 || d[3] == 9)) {   // scale / octave tuning
+            const int bytes = d[3] == 8 ? 1 : 2;
+            if (size < 4 + 3 + 12 * bytes) return 0;
+            const unsigned mask = d[6] | d[5] << 7 | (d[4] & 3) << 14;
+            for (int ch = 0; ch < 16; ++ch) {
+                if (!(mask >> ch & 1)) continue;
+                for (int k = 0; k < 12; ++k) {
+                    const uint8_t* t = d + 7 + k * bytes;
+                    parts[ch].scale[(size_t)k] = bytes == 1 ? float(t[0] - 64) : ((t[0] << 7 | t[1]) - 8192) / 8192.f * 100.f;
+                }
+            }
+            return 0;
+        }
+        // Roland GS: 41 dev 42 12 aa aa aa dd.. sum
+        if (d[0] == 0x41 && size >= 9 && d[2] == 0x42 && d[3] == 0x12) {
+            int sum = 0;
+            for (int i = 4; i < size - 1; ++i) sum += d[i];
+            if (((128 - sum % 128) % 128) != d[size - 1]) return 0;      // damaged message
+            const int a1 = d[4], a2 = d[5], a3 = d[6], v = d[7];
+            if (a1 == 0x40 && a2 == 0 && a3 == 0x7f && v == 0) { reset(); return 2; }
+            if (a1 == 0x40 && a2 == 0 && a3 == 4) { sysVolume = v / 127.f; return 0; }
+            if (a1 == 0x40 && a2 == 0 && a3 == 5) { transpose = v - 64; return 0; }
+            if (a1 == 0x40 && a2 == 0 && a3 == 0 && size >= 12) {        // master tune, four nibbles of 1/10 cent, 0x400 = 0
+                const int n = (d[7] & 15) << 12 | (d[8] & 15) << 8 | (d[9] & 15) << 4 | (d[10] & 15);
+                masterFine = (n - 1024) / 10.0; retuneAll(); return 0;
+            }
+            if (a1 == 0x40 && (a2 & 0xf0) == 0x10) {                    // part block: 0x10 is part 10, 0x11..0x19 parts 1..9, 0x1a.. parts 11..
+                const int blk = a2 & 15, ch = blk == 0 ? 9 : blk <= 9 ? blk - 1 : blk;
+                if (a3 == 0x15) { auto& p = parts[ch]; p.drum = v != 0; p.bankDrum = false; updateBend(ch); }   // use for rhythm part
+                else if (a3 == 0x08) parts[ch].keyShift = v - 64;       // part key shift
+            }
+            return 0;
+        }
+        // Yamaha XG system on: 43 1n 4c 00 00 7e 00
+        if (d[0] == 0x43 && size >= 6 && (d[1] & 0xf0) == 0x10 && d[2] == 0x4c && d[3] == 0 && d[4] == 0 && d[5] == 0x7e) { reset(); return 3; }
+        return 0;
     }
 
     float userTone = 0, userAttack = 0, userRelease = 1;   // editing knobs: dB per octave, seconds, factor
@@ -172,31 +282,94 @@ public:
 
 private:
     struct Part {
-        int program = 0, range = 2, rpnMsb = 127, rpnLsb = 127;
-        bool pedal = false;
-        int bank = 0, last = -100;               // bank select; the key played before, for the sliding hand
+        int program = 0;
+        double range = 2;                        // pitch bend range in semitones
+        int mode = 1, rpnMsb = 127, rpnLsb = 127, nrpnMsb = 127, nrpnLsb = 127, dataMsb = 0, dataLsb = 0;   // mode 1 RPN, 2 NRPN
+        bool pedal = false, sostenuto = false, soft = false, drum = false, bankDrum = false;
+        int bank = 0, bankLsb = 0, last = -100;  // bank select; the key played before, for the sliding hand
         long long struck = -1, quiet = -1;       // sample times of the latest note on and note off
         std::array<uint8_t, 128> velocity {};
-        double wheel = 0, bend = 1;
-        float mod = 0, volume = 100 / 127.f, expression = 1, pan = .5f, reverb = 0, chorus = 0;
+        std::array<bool, 128> sost {};           // notes caught by the sostenuto pedal
+        std::array<float, 12> scale {};          // octave tuning table, cents
+        std::array<float, 128> drumLevel = ones(), drumPitch = ones();
+        double wheel = 0, bend = 1, bendS = 1, fine = 0;   // bend factor (target, smoothed); fine tuning in cents
+        int coarse = 0, keyShift = 0;
+        int brightness = 64, releaseTime = 64, attackTime = 64, decayTime = 64, vibratoDepth = 64;
+        float mod = 0, pressure = 0, volume = 100 / 127.f, expression = 1, pan = .5f, reverb = 0, chorus = 0;
+        float volS = 100 / 127.f, expS = 1, panS = .5f;      // the same, smoothed so that controller steps do not click
+        static std::array<float, 128> ones() { std::array<float, 128> a; a.fill(1.f); return a; }
     };
 
-    void drumOn(int note, int velocity) {
+    // Per-note tuning that does not move while the note sounds: octave tuning table, key shift, master transpose.
+    double noteDetune(int ch, int note) const {
+        const auto& p = parts[(size_t)ch];
+        return std::pow(2.0, (p.scale[(size_t)note % 12] + 100.0 * (p.keyShift + transpose)) / 1200.0);
+    }
+
+    // The sustain pedal or the sostenuto pedal went up: let go of notes nothing holds any more.
+    void refreshSustain(int ch) {
+        const auto& p = parts[(size_t)ch];
+        for (auto& v : piano) if (v.channel == ch && !v.held && v.sustained && !(p.pedal || (p.sostenuto && p.sost[(size_t)v.note & 127]))) v.sustained = false;
+        for (auto& v : spec) if (v.channel == ch && !v.held && v.sustained && !(p.pedal || (v.note >= 0 && p.sostenuto && p.sost[(size_t)v.note & 127]))) v.sustained = false;
+    }
+
+    void dataEntry(int ch) {
+        auto& p = parts[(size_t)ch];
+        if (p.mode == 1) {
+            const int key = p.rpnMsb << 7 | p.rpnLsb;
+            if (key == 0) p.range = std::min(24, p.dataMsb) + p.dataLsb / 100.0;               // pitch bend sensitivity
+            else if (key == 1) p.fine = ((p.dataMsb << 7 | p.dataLsb) - 8192) / 8192.0 * 100;   // fine tuning
+            else if (key == 2) p.coarse = p.dataMsb - 64;                                       // coarse tuning
+            else return;
+            updateBend(ch);
+        } else if (p.mode == 2) {
+            nrpn(ch);
+        }
+    }
+
+    void dataStep(int ch, int d) {
+        auto& p = parts[(size_t)ch];
+        if (p.mode != 1) return;
+        const int key = p.rpnMsb << 7 | p.rpnLsb;
+        if (key == 1) { const int v = std::clamp((p.dataMsb << 7 | p.dataLsb) + d, 0, 16383); p.dataMsb = v >> 7; p.dataLsb = v & 127; }
+        else if (key == 0 || key == 2) p.dataMsb = std::clamp(p.dataMsb + d, 0, 127);
+        else return;
+        dataEntry(ch);
+    }
+
+    // Roland GS NRPNs: vibrato depth, cutoff, envelope times and, on a drum part, a note's pitch and level.
+    void nrpn(int ch) {
+        auto& p = parts[(size_t)ch];
+        const int v = p.dataMsb;
+        if (p.nrpnMsb == 1) {
+            if (p.nrpnLsb == 0x09) p.vibratoDepth = std::clamp(64 + (v - 64) * 2, 0, 127);
+            else if (p.nrpnLsb == 0x20) p.brightness = std::clamp(64 + (v - 64) * 64 / 50, 0, 127);
+            else if (p.nrpnLsb == 0x63) p.attackTime = std::clamp(64 + (v - 64) * 64 / 50, 0, 127);
+            else if (p.nrpnLsb == 0x64) p.decayTime = std::clamp(64 + (v - 64) * 64 / 50, 0, 127);
+            else if (p.nrpnLsb == 0x66) p.releaseTime = std::clamp(64 + (v - 64) * 64 / 50, 0, 127);
+        } else if (p.nrpnMsb == 0x18) p.drumPitch[(size_t)p.nrpnLsb] = (float)std::pow(2.0, (v - 64) / 12.0);
+        else if (p.nrpnMsb == 0x1a) p.drumLevel[(size_t)p.nrpnLsb] = v / 127.f;
+    }
+
+    void retuneAll() { for (int ch = 0; ch < 16; ++ch) updateBend(ch); }
+
+    void drumOn(int ch, int note, int velocity) {
         // kits (program change on channel 10): 8 room, 16 power, 32 jazz, 48 orchestra
         if (note == 42 || note == 44 || note == 46) {        // hi-hat choke group
             for (auto& d : drums) if (d.active && d.note == 46) d.stop();
-            for (auto& v : spec) if (v.active && v.channel == 9 && v.note == 46) v.kill();
+            for (auto& v : spec) if (v.active && parts[(size_t)v.channel].drum && v.note == 46) v.kill();
         }
         if (const SpecPatch* sample = spectralDrum(note)) {
             Variation kit;
-            const int program = parts[9].program;
+            const int program = parts[ch].program;
             const bool low = note == 35 || note == 36 || note == 38 || note == 40 || (note >= 41 && note <= 50 && note % 2 == 1) || note == 48 || note == 50;
             if (program >= 16 && program < 24 && low) { kit.gain = 1.25f; kit.pitch = .92f; kit.decay = .75f; }
             else if (program >= 32 && program < 40) { kit.tilt = -1.5f; kit.gain = .85f; if (low) kit.pitch = 1.07f; }
             else if (program >= 48 && program < 56 && low) { kit.pitch = .9f; kit.decay = .65f; }
+            kit.gain *= parts[ch].drumLevel[(size_t)note]; kit.pitch *= parts[ch].drumPitch[(size_t)note];
             makeRoom();
             auto& voice = slot(spec);
-            voice.start(9, note, velocity, *sample, -1, stamp, kit, nextRound[(size_t)note]++);
+            voice.start(ch, note, velocity, *sample, -1, stamp, kit, nextRound[(size_t)note]++);
         } else if (note >= 35 && note <= 81) {
             makeRoom();
             slot(drums).start(note, velocity, stamp);
@@ -240,10 +413,23 @@ private:
     void chunk(float* left, float* right, int n) {
         float l[kChunk] = {}, r[kChunk] = {}, cs[kChunk] = {}, rs[kChunk] = {}, mono[kChunk];
         float gainL[16], gainR[16], peaks[16] = {};
+        // controllers move in small steps while a part sounds (no zipper noise); a silent part takes them at once
+        bool sounding[16] = {};
+        for (const auto& v : piano) if (v.active) sounding[v.channel & 15] = true;
+        for (const auto& v : spec) if (v.active) sounding[v.channel & 15] = true;
+        for (const auto& d : drums) if (d.active) sounding[9] = true;
+        for (int ch = 0; ch < 16; ++ch) {
+            auto& p = parts[ch];
+            if (sounding[ch]) {
+                p.volS += (p.volume - p.volS) * .2f; p.expS += (p.expression - p.expS) * .2f; p.panS += (p.pan - p.panS) * .2f;
+                p.bendS += (p.bend - p.bendS) * .35;
+                if (std::fabs(p.bend - p.bendS) < 1e-7) p.bendS = p.bend;
+            } else { p.volS = p.volume; p.expS = p.expression; p.panS = p.pan; p.bendS = p.bend; }
+        }
         for (int ch = 0; ch < 16; ++ch) {
             const auto& p = parts[ch];
-            const float g = p.volume * p.volume * p.expression * p.expression;
-            gainL[ch] = g * std::cos(p.pan * 1.5707963f); gainR[ch] = g * std::sin(p.pan * 1.5707963f);
+            const float g = p.volS * p.volS * p.expS * p.expS;
+            gainL[ch] = g * std::cos(p.panS * 1.5707963f); gainR[ch] = g * std::sin(p.panS * 1.5707963f);
         }
         auto mix = [&](int ch, float level, float patchChorus, float patchReverb) {
             const float c = std::min(1.f, patchChorus + parts[ch].chorus), v = std::min(1.f, patchReverb + parts[ch].reverb);
@@ -264,11 +450,11 @@ private:
         for (auto& v : spec) if (v.active) {
             float a[kChunk] = {}, b[kChunk] = {};
             const auto& p = parts[v.channel];
-            v.render(a, b, n, p.bend, p.mod);
-            const float g = p.volume * p.volume * p.expression * p.expression;
-            const float gl = g * std::min(1.f, 2 - 2 * p.pan), gr = g * std::min(1.f, 2 * p.pan);
-            const Kind& kind = kindOf(v.channel == 9 ? 0 : p.bank);
-            const float room = std::min(1.f, (v.channel == 9 ? (p.program >= 8 && p.program < 16 ? .32f : .10f) : .16f) + p.reverb + kind.reverb);
+            v.render(a, b, n, p.bendS, std::min(1.f, p.mod + p.pressure * .7f) * std::min(2.f, p.vibratoDepth / 64.f));
+            const float g = p.volS * p.volS * p.expS * p.expS;
+            const float gl = g * std::min(1.f, 2 - 2 * p.panS), gr = g * std::min(1.f, 2 * p.panS);
+            const Kind& kind = kindOf(p.drum ? 0 : p.bank);
+            const float room = std::min(1.f, (p.drum ? (p.program >= 8 && p.program < 16 ? .32f : .10f) : .16f) + p.reverb + kind.reverb);
             const float ch = std::min(1.f, p.chorus + kind.chorus);
             for (int k = 0; k < n; ++k) {
                 const float x = a[k] * gl, y = b[k] * gr;
@@ -284,16 +470,18 @@ private:
             meter[(size_t)ch].store(std::max(peaks[ch], old * std::pow(.93f, n / 128.f)), std::memory_order_relaxed);
         }
         if (tick++ % 4 == 0) updateDampers();
+        const float sysGain = sysVolume * sysVolume;
         // piano buses: 0 concert, 1 bright (own strings and room send), 2 CP80 (dry stage piano)
         float pl[3][kChunk] = {}, pr[3][kChunk] = {}, send[3] = {0, 0, 0}, hs[kChunk] = {}, chorusSend = 0;
         for (auto& v : piano) if (v.active) {
             float a[kChunk] = {}, b[kChunk] = {};
-            v.render(a, b, n);
             const auto& p = parts[v.channel];
+            v.retune(p.bendS * v.detune);
+            v.render(a, b, n);
             const int bus = v.voicing;
             if (bus == 2) chorusSend = std::max(chorusSend, p.chorus);
-            const float g = p.volume * p.volume * p.expression * p.expression * .55f;
-            const float gl = g * std::min(1.f, 2 - 2 * p.pan), gr = g * std::min(1.f, 2 * p.pan);
+            const float g = p.volS * p.volS * p.expS * p.expS * .55f;
+            const float gl = g * std::min(1.f, 2 - 2 * p.panS), gr = g * std::min(1.f, 2 * p.panS);
             for (int k = 0; k < n; ++k) {
                 pl[bus][k] += a[k] * gl; pr[bus][k] += b[k] * gr;
                 peaks[v.channel] = std::max(peaks[v.channel], std::max(std::fabs(a[k] * gl), std::fabs(b[k] * gr)));
@@ -311,7 +499,7 @@ private:
             hall.process(hs[k], l[k], r[k]);
             chorus.process(cs[k], l[k], r[k]);
             reverb.process(rs[k], l[k], r[k]);
-            l[k] *= master; r[k] *= master;
+            l[k] *= master * sysGain; r[k] *= master * sysGain;
             // peak limiter: loud passages are turned down instead of being distorted
             const float peak = std::max(std::fabs(l[k]), std::fabs(r[k]));
             limit = std::max(peak, limit * release);
@@ -351,13 +539,18 @@ private:
         for (int bus = 0; bus < 2; ++bus) {
             std::array<bool, 128> up {};
             bool pedal = false;
-            for (int ch = 0; ch < 16; ++ch) pedal |= ch != 9 && parts[ch].program == bus && parts[ch].pedal;
+            for (int ch = 0; ch < 16; ++ch) pedal |= !parts[ch].drum && parts[ch].program == bus && parts[ch].pedal;
             for (const auto& v : piano) if (v.active && v.voicing == bus && (v.held || v.sustained)) up[(size_t)v.note] = true;
             sympathetic[bus].update([&](int n) { return pedal || up[(size_t)n]; });
         }
     }
 
-    void updateBend(int ch) { parts[ch].bend = std::pow(2.0, parts[ch].wheel * parts[ch].range / 12.0); }
+    // wheel and range, and for pitched parts the tuning of the whole instrument and of the channel
+    void updateBend(int ch) {
+        auto& p = parts[(size_t)ch];
+        const double tuning = p.drum ? 0 : masterFine + p.fine + 100.0 * (masterCoarse + p.coarse);
+        p.bend = std::pow(2.0, p.wheel * p.range / 12.0 + tuning / 1200.0);
+    }
 
     std::array<PianoVoice, kSlots> piano;
     std::array<SpecVoice, kSlots> spec;
@@ -373,5 +566,8 @@ private:
     unsigned tick = 0;
     float limit = 0, release = .9998f;
     double rate = 48000;
+    float sysVolume = 1;                 // master volume by system exclusive
+    double masterFine = 0;               // cents
+    int masterCoarse = 0, transpose = 0; // semitones
 };
 } // namespace fmvst
