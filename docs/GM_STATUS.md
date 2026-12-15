@@ -328,3 +328,4 @@
 | gm047-v5 | Concert harp | 0.5 | 2.9 |
 | gm053-v5 | Choir aahs | 1.6 | 2.4 |
 | gm054-v5 | Voice oohs | 0.8 | 2.3 |
+| gm070-v5 | English horn | 0.6 | 3.3 |
