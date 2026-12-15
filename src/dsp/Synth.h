@@ -6,6 +6,7 @@
 #include "../spectral/Spectral.h"
 #include "../bank/Variations.h"
 #include "Designs.h"
+#include <atomic>
 #include <array>
 
 namespace fmvst {
@@ -142,6 +143,12 @@ public:
         }
     }
 
+    float master = 1;                                    // output volume, 0..1.25
+    std::array<std::atomic<float>, 16> meter {};         // recent peak of each part, for the display
+
+    int bankOf(int ch) const { return parts[(size_t)ch].bank; }
+    int volumeOf(int ch) const { return (int)std::lround(parts[(size_t)ch].volume * 127); }
+
     void render(float* left, float* right, int count) {
         while (count > 0) {
             const int n = std::min(count, kChunk);
@@ -217,7 +224,7 @@ private:
 
     void chunk(float* left, float* right, int n) {
         float l[kChunk] = {}, r[kChunk] = {}, cs[kChunk] = {}, rs[kChunk] = {}, mono[kChunk];
-        float gainL[16], gainR[16];
+        float gainL[16], gainR[16], peaks[16] = {};
         for (int ch = 0; ch < 16; ++ch) {
             const auto& p = parts[ch];
             const float g = p.volume * p.volume * p.expression * p.expression;
@@ -229,6 +236,7 @@ private:
             for (int k = 0; k < n; ++k) {
                 const float s = mono[k];
                 l[k] += s * a; r[k] += s * b;
+                peaks[ch] = std::max(peaks[ch], std::fabs(s) * std::max(a, b));
                 const float send = s * (a + b) * .5f;
                 cs[k] += send * c; rs[k] += send * v;
             }
@@ -250,11 +258,16 @@ private:
             for (int k = 0; k < n; ++k) {
                 const float x = a[k] * gl, y = b[k] * gr;
                 l[k] += x; r[k] += y;
+                peaks[v.channel] = std::max(peaks[v.channel], std::max(std::fabs(x), std::fabs(y)));
                 rs[k] += (x + y) * .5f * room; cs[k] += (x + y) * .5f * ch;
             }
         }
 
         clock += n;
+        for (int ch = 0; ch < 16; ++ch) {
+            const float old = meter[(size_t)ch].load(std::memory_order_relaxed);
+            meter[(size_t)ch].store(std::max(peaks[ch], old * std::pow(.93f, n / 128.f)), std::memory_order_relaxed);
+        }
         if (tick++ % 4 == 0) updateDampers();
         // piano buses: 0 concert, 1 bright (own strings and room send), 2 CP80 (dry stage piano)
         float pl[3][kChunk] = {}, pr[3][kChunk] = {}, send[3] = {0, 0, 0}, hs[kChunk] = {}, chorusSend = 0;
@@ -266,7 +279,10 @@ private:
             if (bus == 2) chorusSend = std::max(chorusSend, p.chorus);
             const float g = p.volume * p.volume * p.expression * p.expression * .55f;
             const float gl = g * std::min(1.f, 2 - 2 * p.pan), gr = g * std::min(1.f, 2 * p.pan);
-            for (int k = 0; k < n; ++k) { pl[bus][k] += a[k] * gl; pr[bus][k] += b[k] * gr; }
+            for (int k = 0; k < n; ++k) {
+                pl[bus][k] += a[k] * gl; pr[bus][k] += b[k] * gr;
+                peaks[v.channel] = std::max(peaks[v.channel], std::max(std::fabs(a[k] * gl), std::fabs(b[k] * gr)));
+            }
             send[bus] = std::max(send[bus], p.reverb);
         }
         sympathetic[0].process(tone.resonance * 3.6f, pl[0], pr[0], n);
@@ -280,6 +296,7 @@ private:
             hall.process(hs[k], l[k], r[k]);
             chorus.process(cs[k], l[k], r[k]);
             reverb.process(rs[k], l[k], r[k]);
+            l[k] *= master; r[k] *= master;
             // peak limiter: loud passages are turned down instead of being distorted
             const float peak = std::max(std::fabs(l[k]), std::fabs(r[k]));
             limit = std::max(peak, limit * release);

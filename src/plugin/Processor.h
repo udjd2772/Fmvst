@@ -32,7 +32,24 @@ public:
     int getBank() const { return bank; }
     void setBank(int value) { bank = value; pending = true; }
     std::array<juce::AudioParameterFloat*, 4> piano {};   // brightness, warmth, resonance, space
+    juce::AudioParameterFloat* volume = nullptr;          // master volume
+
+    void requestReset() { resetRequested = true; }        // all notes off and GM reset, done on the audio thread
+
+    // What the display shows. Written on the audio thread, read by the editor; a stale value is harmless.
+    struct Event { uint8_t kind = 0, ch = 0, a = 0, b = 0; };   // 1 note, 2 program, 3 cc, 4 bend, 5 reset
+    static constexpr int kLog = 6;
+    Event eventAt(int back) const { const uint32_t v = eventLog[(size_t)((logHead - 1 - back + 64 * kLog) % kLog)]; return {(uint8_t)(v >> 24), (uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v}; }
+    unsigned eventCount() const { return (unsigned)logHead; }
+    std::array<std::atomic<float>, 16> level {};
+    std::array<std::atomic<int>, 16> partProgram {}, partBank {};
+    std::atomic<int> voices { 0 };
+    std::atomic<float> outPeak { 0 };
 private:
+    void note(int kind, int ch, int a, int b) { eventLog[(size_t)(logHead % kLog)] = (uint32_t)(kind << 24 | ch << 16 | a << 8 | b); ++logHead; }
+    std::array<std::atomic<uint32_t>, kLog> eventLog {};
+    std::atomic<int> logHead { 0 };
+    std::atomic<bool> resetRequested { false };
     void handle(const juce::MidiMessage&);
     fmvst::Synth synth;
     std::atomic<int> current { 0 }, bank { 0 };
