@@ -9,6 +9,10 @@ public:
     void resized() override;
 private:
     void timerCallback() override;
+    void fillSounds(bool drums);
+    void stepSound(int d);
+    void stepVariation(int d);
+    void stepPart(int d);
     FmvstProcessor& processor;
     juce::ComboBox sounds, variations;
     std::array<juce::Slider, 7> knobs;
@@ -19,5 +23,7 @@ private:
     std::unique_ptr<juce::SliderParameterAttachment> volumeLink;
     juce::Label volumeLabel;
     juce::TextButton reset { "MIDI RESET" };
+    std::array<juce::TextButton, 10> pad;     // PAGE, FOLLOW, PART -/+, SOUND -/+, VARIATION -/+, MUTE, SOLO
+    bool soundsAreKits = false;
     juce::MidiKeyboardComponent keyboard;
 };

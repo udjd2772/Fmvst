@@ -268,6 +268,7 @@ public:
     float userTone = 0, userAttack = 0, userRelease = 1;   // editing knobs: dB per octave, seconds, factor
     float master = 1;                                    // output volume, 0..1.25
     std::array<std::atomic<float>, 16> meter {};         // recent peak of each part, for the display
+    std::array<std::atomic<bool>, 16> muted {};          // set by the display: a muted part fades out and stays silent
 
     int bankOf(int ch) const { return parts[(size_t)ch].bank; }
     int volumeOf(int ch) const { return (int)std::lround(parts[(size_t)ch].volume * 127); }
@@ -420,11 +421,12 @@ private:
         for (const auto& d : drums) if (d.active) sounding[9] = true;
         for (int ch = 0; ch < 16; ++ch) {
             auto& p = parts[ch];
+            const float vt = muted[(size_t)ch].load(std::memory_order_relaxed) ? 0.f : p.volume;
             if (sounding[ch]) {
-                p.volS += (p.volume - p.volS) * .2f; p.expS += (p.expression - p.expS) * .2f; p.panS += (p.pan - p.panS) * .2f;
+                p.volS += (vt - p.volS) * .2f; p.expS += (p.expression - p.expS) * .2f; p.panS += (p.pan - p.panS) * .2f;
                 p.bendS += (p.bend - p.bendS) * .35;
                 if (std::fabs(p.bend - p.bendS) < 1e-7) p.bendS = p.bend;
-            } else { p.volS = p.volume; p.expS = p.expression; p.panS = p.pan; p.bendS = p.bend; }
+            } else { p.volS = vt; p.expS = p.expression; p.panS = p.pan; p.bendS = p.bend; }
         }
         for (int ch = 0; ch < 16; ++ch) {
             const auto& p = parts[ch];

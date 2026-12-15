@@ -1,17 +1,40 @@
 // Orange dot matrix style display in the manner of a Sound Canvas: part, sound, variation, voices, 16 part meters, latest MIDI events.
 #pragma once
 #include "Processor.h"
+#include <functional>
 
 class Lcd : public juce::Component {
 public:
     explicit Lcd(FmvstProcessor& p) : processor(p) {}
 
+    // The part on show stays where it was put, unless following is on.
+    int part() const { return shown; }
+    void selectPart(int p) { shown = juce::jlimit(0, 15, p); repaint(); }
+    bool following = false;
+    int page = 0;                                   // 0 main, 1 all parts, 2 event list
+    static constexpr int kPages = 3;
+    std::function<void(int)> onPartChosen;
+
+    void mouseDown(const juce::MouseEvent& e) override {
+        const auto glass = getLocalBounds().toFloat().reduced(5.f);
+        int chosen = -1;
+        if (page == 0) {
+            const float x0 = glass.getX() + 12, w = (glass.getWidth() - 150) / 16.f;
+            if (e.y > glass.getY() + 28 && e.y < glass.getY() + 100 && e.x >= x0 && e.x < x0 + 16 * w) chosen = (int)((e.x - x0) / w);
+        } else if (page == 1) {
+            const float colW = glass.getWidth() / 2;
+            const int row = (int)((e.y - glass.getY() - 4) / 17.f), col = e.x >= glass.getX() + colW ? 1 : 0;
+            if (row >= 0 && row < 8) chosen = col * 8 + row;
+        }
+        if (chosen >= 0 && chosen < 16) { shown = chosen; following = false; if (onPartChosen) onPartChosen(chosen); repaint(); }
+    }
+
     void update() {
         const unsigned count = processor.eventCount();
-        if (count != seen) {                       // follow the part that played last
+        if (count != seen) {
             seen = count;
             const auto e = processor.eventAt(0);
-            if (e.kind >= 1 && e.kind <= 4) shown = e.ch;
+            if (following && e.kind >= 1 && e.kind <= 4) shown = e.ch;      // only when asked to
             idle = 0;
         } else
             ++idle;
@@ -36,16 +59,20 @@ public:
         g.setFont(mono);
 
         const int part = juce::jlimit(0, 15, shown);
+        if (page == 1) { paintParts(g, glass, bright, dim); return; }
+        if (page == 2) { paintEvents(g, glass, bright, dim); return; }
         const int program = processor.partProgram[(size_t)part].load();
         const int bank = processor.partBank[(size_t)part].load();
-        const juce::String sound = part == 9 ? drumKit(program) : juce::String(fmvst::gmPatch(program).name);
-        const juce::String kind = part == 9 ? juce::String() : juce::String(fmvst::kindOf(bank).name);
+        const bool drumPart = processor.partDrum[(size_t)part].load();
+        const juce::String sound = drumPart ? drumKit(program) : juce::String(fmvst::gmPatch(program).name);
+        const juce::String kind = drumPart ? juce::String() : juce::String(fmvst::kindOf(bank).name);
 
         auto text = [&](juce::String s, int x, int y, bool lit = true) {
             g.setColour(lit ? bright : dim);
             g.drawText(s, glass.getX() + x, glass.getY() + y, 600, 18, juce::Justification::left, false);
         };
         text(juce::String::formatted("PART %02d", part + 1), 8, 4);
+        if (following) text("F", 76, 4);
         text(juce::String::formatted("%03d", program + 1), 90, 4);
         text(sound.toUpperCase().substring(0, 24), 130, 4);
         text(kind.toUpperCase(), 340, 4, bank != 0);
@@ -70,6 +97,8 @@ public:
             g.fillRect(ox + s * 5.f, glass.getY() + 48.f, 3.f, 12.f);
         }
         text(juce::String::formatted("VOL %3d%%", (int)std::round(*processor.volume * 100)), (int)(ox - glass.getX()), 64);
+        const bool muted = (processor.muteMask.load() >> part & 1) != 0, soloed = processor.solo.load() == part;
+        if (muted || soloed) text(muted ? "MUTE" : "SOLO", (int)(ox - glass.getX()) + 80, 64);
 
         // the latest events, newest first
         for (int i = 0; i < 3; ++i)
@@ -77,6 +106,29 @@ public:
     }
 
 private:
+    void paintParts(juce::Graphics& g, juce::Rectangle<float> glass, juce::Colour bright, juce::Colour dim) {
+        g.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), 13.f, juce::Font::bold)));
+        const float colW = glass.getWidth() / 2;
+        for (int i = 0; i < 16; ++i) {
+            const float x = glass.getX() + 8 + (i / 8) * colW, y = glass.getY() + 4 + (i % 8) * 17.f;
+            const int program = processor.partProgram[(size_t)i].load(), bank = processor.partBank[(size_t)i].load();
+            const bool drum = processor.partDrum[(size_t)i].load();
+            const juce::String name = drum ? drumKit(program) : juce::String(fmvst::gmPatch(program).name);
+            const juce::String tag = drum || bank == 0 ? juce::String() : juce::String(fmvst::kindOf(bank).name).substring(0, 4);
+            const bool on = i == shown;
+            if (on) { g.setColour(juce::Colour(0xff3b2308)); g.fillRect(x - 4, y - 1, colW - 8, 16.f); }
+            g.setColour(on || bars[(size_t)i] > .05f ? bright : dim);
+            g.drawText(juce::String::formatted("%02d %03d ", i + 1, program + 1) + name.toUpperCase().substring(0, 20) + " " + tag.toUpperCase(),
+                       (int)x, (int)y, (int)colW - 8, 16, juce::Justification::left, false);
+        }
+    }
+    void paintEvents(juce::Graphics& g, juce::Rectangle<float> glass, juce::Colour bright, juce::Colour dim) {
+        g.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), 14.f, juce::Font::bold)));
+        for (int i = 0; i < FmvstProcessor::kLog; ++i) {
+            g.setColour(i == 0 ? bright : dim.brighter(.35f));
+            g.drawText(describe(processor.eventAt(i), 1), (int)glass.getX() + 8, (int)glass.getY() + 6 + i * 21, (int)glass.getWidth() - 16, 18, juce::Justification::left, false);
+        }
+    }
     static juce::String drumKit(int program) {
         switch (program & 0x78) {
         case 8: return "Room Set"; case 16: return "Power Set"; case 24: return "Electronic Set";

@@ -12,7 +12,7 @@ int main(int argc, char** argv) {
     auto s = std::make_unique<Synth>();
     constexpr int SR = 48000;
     std::vector<float> l(SR * 8), r(SR * 8);
-    for (int note : {24, 36, 48, 60, 63, 72, 84, 96})
+    for (int note : {24, 30, 36, 42, 45, 48, 51, 54, 57, 60, 63, 72, 84, 96})
         for (int vel : {30, 94, 126}) {
             s->prepare(SR); s->reset();
             s->tone = {.5f, .5f, 0, 0};

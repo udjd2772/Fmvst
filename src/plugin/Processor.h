@@ -35,7 +35,17 @@ public:
     juce::AudioParameterFloat* volume = nullptr;          // master volume
     std::array<juce::AudioParameterFloat*, 3> edit {};    // tone, attack, release for every sound but the pianos
 
-    void requestReset() { resetRequested = true; }        // all notes off and GM reset, done on the audio thread
+    void requestReset() { resetRequested = true; }
+
+    // Commands from the display to any part, applied on the audio thread (one writer, the editor).
+    enum Command { kProgram = 1, kBank = 2, kController = 3 };
+    void post(int kind, int ch, int a, int b = 0) {
+        const int h = cmdHead.load();
+        cmds[(size_t)(h % kCmds)].store((uint32_t)(kind << 24 | ch << 16 | a << 8 | b));
+        cmdHead.store(h + 1);
+    }
+    std::atomic<uint32_t> muteMask { 0 };                 // bit per part
+    std::atomic<int> solo { -1 };                         // part heard alone, or -1        // all notes off and GM reset, done on the audio thread
 
     // What the display shows. Written on the audio thread, read by the editor; a stale value is harmless.
     struct Event { uint8_t kind = 0, ch = 0, a = 0, b = 0; };   // 1 note, 2 program, 3 cc, 4 bend, 5 reset
@@ -44,6 +54,7 @@ public:
     unsigned eventCount() const { return (unsigned)logHead; }
     std::array<std::atomic<float>, 16> level {};
     std::array<std::atomic<int>, 16> partProgram {}, partBank {};
+    std::array<std::atomic<bool>, 16> partDrum {};
     std::atomic<int> voices { 0 };
     std::atomic<float> outPeak { 0 };
 private:
@@ -51,6 +62,10 @@ private:
     std::array<std::atomic<uint32_t>, kLog> eventLog {};
     std::atomic<int> logHead { 0 };
     std::atomic<bool> resetRequested { false };
+    static constexpr int kCmds = 64;
+    std::array<std::atomic<uint32_t>, kCmds> cmds {};
+    std::atomic<int> cmdHead { 0 };
+    int cmdTail = 0;
     void handle(const juce::MidiMessage&);
     fmvst::Synth synth;
     std::atomic<int> current { 0 }, bank { 0 };

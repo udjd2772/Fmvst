@@ -218,6 +218,16 @@ int main() {
         s.noteOn(9, 38, 100); const double quiet = rms(render(s, .2));
         CHECK(quiet < base * .7 && quiet > base * .3, "NRPN drum level %.3f (base %.3f)", quiet, base);
     }
+    // a muted part is silent, the others are not
+    {
+        fresh(s); s.programChange(0, 73); s.programChange(1, 73);
+        s.muted[0] = true; s.noteOn(0, 72, 90); render(s, .3);
+        const double silent = rms(render(s, .2));
+        CHECK(silent < .0005, "muted part sounds (%f)", silent);
+        s.noteOn(1, 76, 90); render(s, .3);
+        CHECK(rms(render(s, .2)) > .003, "unmuted part is silent");
+        s.muted[0] = false;
+    }
     // robustness: random and malformed input never produces NaN, crashes, or runaway levels
     {
         fresh(s);

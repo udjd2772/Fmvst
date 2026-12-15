@@ -30,6 +30,20 @@ void FmvstProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
     synth.master = *volume;
     synth.userTone = *edit[0]; synth.userAttack = *edit[1]; synth.userRelease = *edit[2];
     if (pending.exchange(false)) { synth.controller(0, 0, bank); synth.programChange(0, current); }
+    while (cmdTail != cmdHead.load()) {                  // what the display asked for
+        const uint32_t v = cmds[(size_t)(cmdTail % kCmds)].load();
+        ++cmdTail;
+        const int kind = (int)(v >> 24), ch = (int)(v >> 16 & 15), a = (int)(v >> 8 & 255), b = (int)(v & 255);
+        if (kind == kProgram) {
+            synth.programChange(ch, a); note(2, ch, a & 127, 0);
+            if (ch == 0) current = a & 127;
+        } else if (kind == kBank) {
+            synth.controller(ch, 0, a); synth.programChange(ch, synth.program(ch)); note(3, ch, 0, a);
+            if (ch == 0) bank = a;
+        } else if (kind == kController) { synth.controller(ch, a, b); note(3, ch, a, b); }
+    }
+    for (int i = 0; i < 16; ++i)
+        synth.muted[(size_t)i] = (muteMask.load() >> i & 1) != 0 || (solo.load() >= 0 && solo.load() != i);
     synth.tone = {*piano[0], *piano[1], *piano[2], *piano[3]};
     keys.processNextMidiBuffer(midi, 0, total, true);   // merge the on-screen keyboard
     auto* l = buffer.getWritePointer(0);
@@ -44,7 +58,7 @@ void FmvstProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
     synth.render(l + done, r + done, total - done);
     for (int i = 0; i < 16; ++i) {
         level[(size_t)i] = synth.meter[(size_t)i].load();
-        partProgram[(size_t)i] = synth.program(i); partBank[(size_t)i] = synth.bankOf(i);
+        partProgram[(size_t)i] = synth.program(i); partBank[(size_t)i] = synth.bankOf(i); partDrum[(size_t)i] = synth.isDrum(i);
     }
     voices = synth.activeVoices();
     float peak = 0;

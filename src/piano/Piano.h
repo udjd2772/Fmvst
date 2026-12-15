@@ -55,6 +55,11 @@ public:
                           / std::sqrt(1 + B);     // keeps the first partial in tune
 
         const float treble = std::clamp((n - 72) / 36.f, 0.f, 1.f);
+        // middle and lower register: a firmer strike (stronger early upper partials, more felt thump, quicker onset);
+        // upper middle: the 70 % grand blend rang longer than the recordings, so the late decay is a little shorter
+        const float mid = std::clamp((n - 30) / 10.f, 0.f, 1.f) * std::clamp((76 - n) / 10.f, 0.f, 1.f);
+        const float x = std::clamp((n - 52) / 26.f, 0.f, 1.f);
+        const float decayScale = 1 - .25f * x * x * (3 - 2 * x);
         float loudest = 0, tonalPower = 0;
         for (int h = 1; h <= kPartials; ++h) {
             const double f = h * f0 * std::sqrt(1 + B * h * h);
@@ -74,12 +79,14 @@ public:
                 a1 = std::exp(la1 / sum) * presence; a2 = std::exp(la2 / sum) * presence;
                 t1 = std::exp(lt1 / sum); t2 = std::min((concert ? .85f : .7f) * std::exp(lt2 / sum), (concert ? 34.f : 28.f) / (1 + (float)f / 800));
                 beat = beat / sum; bal = std::clamp(bal / sum, -.6f, .6f);
+                if (h >= 2 && h <= 10) a1 *= 1 + (concert ? .32f : .24f) * mid;
+                t2 *= decayScale;
             } else if (h == 1) {                  // every key must have a tone
                 a1 = .03f * soft; a2 = .015f * soft; t1 = .2f; t2 = 1.f; beat = .5f; bal = 0;
             } else continue;
             if (h <= 3) {                          // singing top octaves instead of a click
                 t1 = std::max(t1, .12f);
-                t2 = std::max(t2, (1.6f - 1.1f * treble) / h);
+                t2 = std::max(t2, (1.6f - 1.1f * treble) / h * decayScale);
                 // below the treble the measured decay is kept: a held-up fundamental there sounds like a harp
                 if (h == 1) a2 = std::max(a2, a1 * .6f * treble);
             }
@@ -113,10 +120,10 @@ public:
         for (int b = 0; b < kNoiseBands; ++b) {
             for (int i = 0; i < 4; ++i) levels[b] += w[i] * src[i]->noise[b];
             levels[b] *= soft * gainFor(std::sqrt(kNoiseHz[b] * kNoiseHz[b + 1]), tone, concert)
-                         * (concert ? (b < 2 ? .8f : b < 4 ? .22f : .15f) : (b < 4 ? .8f : .4f));
+                         * (concert ? (b < 2 ? .8f * (1 + .7f * mid) : b < 4 ? .22f : .15f) : (b < 4 ? .8f : .4f) * (b < 2 ? 1 + .4f * mid : 1.f));
             noisePower += levels[b] * levels[b];
         }
-        const float limit = std::min(1.f, (concert ? .12f : .18f) * std::sqrt(tonalPower / (noisePower + 1e-12f)));
+        const float limit = std::min(1.f, (concert ? .12f : .18f) * (1 + .4f * mid) * std::sqrt(tonalPower / (noisePower + 1e-12f)));
         for (int b = 0; b < kNoiseBands; ++b) setBand(b, levels[b] * limit);
 
         // soundboard and rim: low modes that the hammer blow excites, giving the bass its wood
@@ -129,7 +136,7 @@ public:
             bcr[m] = float(r * std::cos(om)); bci[m] = float(r * std::sin(om));
         }
         attack = 0;
-        attackStep = float(1.0 / (((concert ? .0045 : .0035) - .0025 * velocity / 127.0) * sr));
+        attackStep = float(1.0 / (((concert ? .0045 : .0035) - .0025 * velocity / 127.0) * (1 - .45 * mid) * sr));
     }
 
     // Electric grand: the recorded partials of the nearest key, with their measured phases.
