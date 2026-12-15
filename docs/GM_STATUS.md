@@ -325,3 +325,4 @@
 | gm009-v5 | Celesta | 0.1 | 0.4 |
 | gm020-v5 | Pipe church organ | 2.3 | 1.7 |
 | gm021-v5 | Reed organ / harmonium | 0.0 | 0.4 |
+| gm047-v5 | Concert harp | 0.5 | 2.9 |
