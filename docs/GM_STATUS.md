@@ -322,3 +322,4 @@
 | gm066-v4 | Alto saxophone | 1.3 | 0.9 |
 | gm067-v4 | Tenor saxophone | 1.3 | 0.7 |
 | gm068-v4 | Baritone saxophone | 3.7 | 2.3 |
+| gm009-v5 | Celesta | 0.1 | 0.4 |
