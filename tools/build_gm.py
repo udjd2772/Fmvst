@@ -157,6 +157,25 @@ REPLACE = {
  108: [(C, 'Dan Tranh/Normal')],
  111: [(V, 'Solo Violin/Arco Vib')],
 }
+# sound font only tones before: now other recordings (FreePats, Discord GM bank, jlearman, ganjo, VCSL, Meta, a CC0 sfx library)
+FP = {
+ 22: [('acc', 'Button Accordion HN ')],
+ 39: [('sb1', 'samples/')], 40: [('sb2', 'samples/')],
+ 51: [('ss1', 'samples/')], 52: [('ss2', 'samples/')],
+ 63: [('br1', 'samples/')], 64: [('br2', 'samples/')],
+ 106: [('ganjo', 'Common/Banjo_Common')],
+ 110: [('bag', 'samples/'), ('disc', '110-Bagpipe/bagpipes_2reed')],
+ 113: [(C, 'Hand Chimes/sus_')],
+ 115: [('steel', 'flac/SteelDrum_')],
+}
+# a recording mixed with the sound font: no other instrument is as close
+FP_ADD = {24: [('acc', 'Button Accordion HN ')]}
+FP_SHOTS = {
+ 121: [('emily', 'noises/fingering', 60)],
+ 122: [('meta', 'HMNBrth_', 60)],
+ 124: [('meta', 'AMBForst_ForestBirds', 72)],
+ 128: [('wpn', 'ppsh_P_22P', 60)],
+}
 # unpitched or unnumbered recordings: (library, path regex, key at which the recording plays as recorded)
 SHOTS = {
  114: [(C, 'Agogo Bells/Agogo_Low', 64), (C, 'Agogo Bells/Agogo_High', 72)],
@@ -166,7 +185,8 @@ SHOTS = {
  120: [(C, 'Suspended Cymbal 1/susCymb1_hit_f|Suspended Cymbal 1/susCymb1_hit_mp|Suspended Cymbal 1/susCymb1_hit_pp', 60)],
  123: [(C, 'Ocean Drum/OceanDrum_Sus', 60)],
 }
-DETECT = {20: [(V, 'Keys/Organ/Loud/Rode_Man3Open')]}      # pitched files without a note name
+DETECT = {20: [(V, 'Keys/Organ/Loud/Rode_Man3Open')],      # pitched files without a note name
+          105: [('disc', 'Sitar/Str\\d')], 112: [('disc', 'Shanai/Shn\\d')]}
 # articulations (bank 3 of the variations): the same instrument played another way, from other recordings
 ALT = {
  41: ('Solo violin, spiccato', 'D', [(V, 'Solo Violin/spic')]),
@@ -189,6 +209,10 @@ for n, (title, kind, real) in ALT.items():
 for n, extra in ADD.items(): PROGRAMS[n]['real'] += extra
 for n, extra in REPLACE.items(): PROGRAMS[n].update(real=extra, only=True)
 for n, extra in SHOTS.items(): PROGRAMS[n].update(shots=extra, only=True)
+for n, extra in FP.items(): PROGRAMS[n].update(real=extra, only=True)
+for n, extra in FP_ADD.items(): PROGRAMS[n]['real'] += extra
+for n, extra in FP_SHOTS.items(): PROGRAMS[n].update(shots=extra, only=True)
+for n in (105, 112): PROGRAMS[n]['only'] = True
 for n, extra in DETECT.items(): PROGRAMS[n]['detect'] = extra
 PROGRAMS[120].update(kind='O', fx='reverse')
 for n in (36, 37, 38): PROGRAMS[n]['only'] = True    # a median with the GM sets blunted the articulation
@@ -208,11 +232,13 @@ def fetch(lib, files):
 WORDS = {'pp': 1, 'p': 2, 'soft': 2, 'hard': 5, 'mp': 3, 'med': 4, 'mf': 4, 'f': 5, 'loud': 5, 'ff': 6, 'fff': 7}
 # files of a library that are not plain notes (releases, noises, second microphones)
 SKIP = {'shiny': ('release', 'mute', 'perc'), 'emily': ('release', 'noise'), 'weresax': ('_dnm',),
-        'bear': ('open_', 'close_', 'single_cycle', '_vl', 'subtone')}   # its _vl files are half second notes
+        'bear': ('open_', 'close_', 'single_cycle', '_vl', 'subtone'),
+        'acc': ('_rel',), 'bag': ('drone',), 'disc': ('drone', 'slid', 'ssld')}   # its _vl files are half second notes
 
 def parse(name):
     """(midi by name, loudness rank, round robin) of a sample file name."""
     base = os.path.splitext(os.path.basename(name))[0]
+    if re.fullmatch(r'\d{2,3}', base): return int(base), 3, 1            # FreePats: the file is named by its midi number
     j = re.match(r'A_(\d{3})__[A-G]#?-?\d_(\d)', base)                      # jRhodes: midi number, level
     if j: return int(j[1]), int(j[2]), 1
     o = re.match(r'(\d{3})-[A-G]#?$', base)                                   # Sonatina organ: midi number
@@ -316,7 +342,7 @@ def level_of(name):
     return words[-1] if words else 3
 
 def matching(lib, pattern):
-    return [f for f in listing(lib) if re.search(pattern, f) and f.lower().endswith(('.wav', '.flac'))]
+    return [f for f in listing(lib) if re.search(pattern, f) and f.lower().endswith(('.wav', '.flac', '.ogg'))]
 
 def shot_index(shots):
     items = []
@@ -548,6 +574,16 @@ def build_noises(pool):
 # ---------------------------------------------------------------- melodic programs
 LAYERS = [(32, .15), (64, .4), (96, .7), (120, 1.0)]      # velocity, loudness rank of the recording
 
+FADE_OUT = {121: 9, 122: 2.5, 124: 2.2, 128: 9}    # program: seconds of the recording that are used      # noisy one-shots: the recording's own noise floor must not be read as a held tail
+
+def fade_out(x, seconds=9):
+    """A short fade and a second of silence, so that the analysis sees the sound end."""
+    x = x[:int(seconds * L.SR)]
+    n = min(len(x), int(.04 * L.SR))
+    x = x * (.5 / (np.abs(x).max() + 1e-12))          # quiet recordings would hide their end under the analysis noise floor
+    x[-n:] *= np.cos(np.linspace(0, np.pi / 2, n)) ** 2
+    return np.concatenate([x, np.zeros(int(1.0 * L.SR), dtype=x.dtype)])
+
 def effect(x, kind):
     """What the libraries do not record is made from their direct signal before the analysis."""
     peak = np.abs(x).max() + 1e-12
@@ -571,6 +607,7 @@ def analyse_note(job):
     for midi, _, lib, f in chosen:                                   # real recordings first
         x = L.load(os.path.join(LIB, lib, f))
         if spec['fx']: x = effect(x, spec['fx'])
+        if program in FADE_OUT: x = fade_out(x, FADE_OUT[program])
         results.append(L.analyse(x, 440 * 2 ** ((midi - 69) / 12), harmonic, False, sustained))
         if raw is None: raw = x
     recorded = len([r for r in results if r])

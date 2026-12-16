@@ -25,3 +25,19 @@
 GeneralUser GS의 라이선스 문서는 일부 샘플의 원출처를 확신할 수 없다고 밝히고 있습니다. 상업 배포 전에 확인하세요.
 
 VSCO 2 CE·VCSL을 음색별로 어디에 썼는지는 `tools/build_gm.py`의 `PROGRAMS`, `ADD`, `REPLACE`, `SHOTS`, `DETECT`, `EXTRA`에 있습니다.
+
+## v1.11에서 사운드폰트를 대신한 음원
+| 자료 | 용도 | 라이선스 |
+|---|---|---|
+| [FreePats](https://github.com/freepats) Synth Bass 1·2, Synth Strings 1·2, Synth Brass 1·2 | 39·40·51·52·63·64번 (ZynAddSubFX·Yoshimi로 만든 신스 소리를 분석) | CC0 |
+| [FreePats Button Accordion HN](https://github.com/freepats/button-accordion-HN), Jeff Stauffer 녹음 | 22번, 24번(사운드폰트와 혼합) | CC0 |
+| [FreePats Bagpipe](https://github.com/freepats/bagpipe), Gilles Sadowski 녹음 | 110번 | CC0 |
+| [Discord GM Bank](https://github.com/sfzinstruments/Discord-SFZ-GM-Bank): Sitar, Shanai (Dr. Narayan Bhagawan Raikar), 2-reed bagpipe | 105·112·110번 | CC0 (각 파일 설명 참고) |
+| [ganjo](https://github.com/sfzinstruments/ganjo) | 106번 | CC0 |
+| [jSteelDrum](https://github.com/sfzinstruments/jlearman.SteelDrum), Jeff Learman | 115번 | 저장소 LICENSE 참고 |
+| VCSL Hand Chimes | 113번 | CC0 |
+| Karoryfer Emilyguitar 연주 잡음 | 121번 | CC0 |
+| [Meta Open Sound](https://github.com/facebookincubator/Meta-open-sound) 호흡·숲속 새소리 | 122·124번 | CC0 |
+| [sound-effects-library-weapons](https://github.com/PanderMusubi/sound-effects-library-weapons) (Still North Media), PPSh 녹음 | 128번 | CC0 |
+
+`Robj1925/free-sfx-library`의 applause.wav는 AI로 생성한 소리라서 쓰지 않았습니다. 127번 Applause는 사운드폰트 그대로입니다.

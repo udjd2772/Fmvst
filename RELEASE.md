@@ -1,14 +1,13 @@
-v1.10
+v1.11
 
-1·2번 피아노 중저음 어택, LCD 파트 고정과 탐색 버튼
+사운드폰트만 쓰던 음색 17개를 다른 녹음 분석으로 교체
 
-**받을 파일: `Fmvst-v1.10-windows.zip`**
+**받을 파일: `Fmvst-v1.11-windows.zip`**
 
-- **1·2번 피아노:** 중저음(대략 F#1~E5)에서 타건을 단단하게 했습니다. 상부 배음의 초기 에너지를 키우고, 펠트 타격 저음을 늘리고, 어택 램프를 짧게 했습니다. 중고음은 70% 혼합으로 길어졌던 감쇠를 실제 녹음 쪽으로 줄였습니다.
-- **LCD:** 연주 중에 파트가 저절로 바뀌지 않습니다. FOLLOW를 켜면 예전처럼 따라갑니다.
-- **LCD 옆 버튼:** PAGE(메인 / 16파트 목록 / 이벤트), FOLLOW, PART -/+, SND -/+, VAR -/+, MUTE, SOLO. 아래 선택 상자도 고른 파트에 적용됩니다.
-- **사운드폰트 기반 음색 목록:** tools/SOUNDFONT_TONES.md
-- **테스트:** 파트 뮤트 검사 추가.
-
-귀로 검수하지 않았습니다. 피아노는 Salamander 녹음과 수치(어택 대 서스테인, 감쇠)로만 비교했습니다. 화면은 Windows에서 컴파일만 확인했습니다.
+- **교체:** 22 Accordion, 39·40 Synth bass, 51·52 Synth strings, 63·64 Synth brass, 105 Sitar, 106 Banjo, 110 Bagpipe, 112 Shehnai, 113 Tinkle bell, 115 Steel drum, 121 Fret noise, 122 Breath noise, 124 Bird tweet, 128 Gunshot
+- **혼합:** 24 Bandoneon은 아코디언 녹음과 사운드폰트를 섞었습니다.
+- **출처:** FreePats(CC0), Discord GM Bank(시타르·샤나이·백파이프), ganjo, jSteelDrum, VCSL, Meta Open Sound, Karoryfer, Still North Media. 목록은 tools/SOURCES.md.
+- **못 바꾼 것:** 11, 16, 17, 18, 19, 32, 55, 56, 76, 77, 78, 79, 107, 119, 125, 126, 127번과 드럼 키 11개. 이유는 tools/SOUNDFONT_TONES.md.
+- **녹음 대비 수치:** 스펙트럼 차이 0.1~3.3 dB(소음 효과음은 2~6 dB), 음량은 다른 음색과 ±3 dB 안.
+- **주의:** 39·40·51·52·63·64번 원본은 소프트웨어 신스로 만든 소리입니다. 귀로 검수하지 않았습니다.
 Windows VST3 + 실행 파일 zip, 소스 zip 첨부.
