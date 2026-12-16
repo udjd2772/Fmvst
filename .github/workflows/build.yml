@@ -23,7 +23,8 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
           (cd build/Fmvst_artefacts/Release && 7z a -tzip "$GITHUB_WORKSPACE/Fmvst-$tag-windows.zip" VST3 Standalone >/dev/null)
           git archive --format=zip -o "Fmvst-$tag-source.zip" HEAD
+          git archive --format=zip -o "Fmvst-$tag-piano-synth.zip" HEAD piano-synth docs/PIANO.md
           latest=false
           [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA" ] && latest=true
           gh release create "$tag" --latest=$latest --target "$GITHUB_SHA" --title "Fmvst $tag" --notes-file RELEASE.md \
-            "Fmvst-$tag-windows.zip" "Fmvst-$tag-source.zip"
+            "Fmvst-$tag-windows.zip" "Fmvst-$tag-source.zip" "Fmvst-$tag-piano-synth.zip"
