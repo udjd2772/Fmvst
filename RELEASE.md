@@ -1,13 +1,14 @@
-v1.11
+v1.12
 
-사운드폰트만 쓰던 음색 17개를 다른 녹음 분석으로 교체
+표현력·이펙트·믹서·CPU 안전장치
 
-**받을 파일: `Fmvst-v1.11-windows.zip`**
+**받을 파일: `Fmvst-v1.12-windows.zip`**
 
-- **교체:** 22 Accordion, 39·40 Synth bass, 51·52 Synth strings, 63·64 Synth brass, 105 Sitar, 106 Banjo, 110 Bagpipe, 112 Shehnai, 113 Tinkle bell, 115 Steel drum, 121 Fret noise, 122 Breath noise, 124 Bird tweet, 128 Gunshot
-- **혼합:** 24 Bandoneon은 아코디언 녹음과 사운드폰트를 섞었습니다.
-- **출처:** FreePats(CC0), Discord GM Bank(시타르·샤나이·백파이프), ganjo, jSteelDrum, VCSL, Meta Open Sound, Karoryfer, Still North Media. 목록은 tools/SOURCES.md.
-- **못 바꾼 것:** 11, 16, 17, 18, 19, 32, 55, 56, 76, 77, 78, 79, 107, 119, 125, 126, 127번과 드럼 키 11개. 이유는 tools/SOUNDFONT_TONES.md.
-- **녹음 대비 수치:** 스펙트럼 차이 0.1~3.3 dB(소음 효과음은 2~6 dB), 음량은 다른 음색과 ±3 dB 안.
-- **주의:** 39·40·51·52·63·64번 원본은 소프트웨어 신스로 만든 소리입니다. 귀로 검수하지 않았습니다.
+- **포르타멘토:** CC5(시간), CC65(켜기), CC84(출발 건반). 피아노 1~3번은 제외.
+- **폴리 프레셔:** 눌린 건반 하나의 비브라토를 엽니다.
+- **이펙트:** CC94 딜레이 센드와 스테레오 딜레이 추가. GS SysEx로 리버브(룸1~3·홀1~2·플레이트…)·코러스(코러스1~4·피드백·플랜저·숏딜레이)·딜레이의 종류, 시간, 레벨, 피드백 변경. GM2 글로벌 파라미터(리버브·코러스 종류, 리버브 시간)도 받습니다.
+- **화면:** 파트별 VOL/PAN/REV/CHO/DLY 슬라이더, SAVE/LOAD(.fmvst), 16파트 전체 상태가 호스트 프로젝트에 저장, LCD에 CPU와 발음 제한 표시.
+- **CPU 안전장치:** 처리 시간이 제한을 계속 넘으면 동시 발음수를 줄이고 여유가 생기면 되돌립니다.
+- **하지 않은 것:** 글리산도, 보잉 방향, MPE, 파트별 EQ. GS 이펙트의 종류 번호는 Roland 목록을 따르지만 소리 값은 근사치이고 SysEx 주소는 공식 문서와 대조하지 못했습니다.
+- **검증:** midi_test에 포르타멘토, 폴리 프레셔, 리버브/코러스/딜레이, 발음 제한, 거버너 항목 추가 후 통과. 화면 코드는 CI 컴파일로만 확인했고 귀로는 듣지 못했습니다.
 Windows VST3 + 실행 파일 zip, 소스 zip 첨부.

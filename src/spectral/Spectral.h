@@ -43,6 +43,8 @@ struct Variation {
     float decay = 1;          // factor on the speed of the decay
     float tilt = 0;           // dB per octave above the fundamental
     float skip = 0;           // seconds of the onset left out: a note joined to the one before it
+    float glide = 1;          // portamento: the note starts at this frequency factor and slides to its own pitch
+    float glideTime = 0;      // seconds the slide takes
 };
 
 // Synth sounds (programs 81-104) are not fitted to anything: they are designed here.
@@ -186,7 +188,7 @@ public:
         const float cents = 10.f * (main->pitch[f] * (1 - x) + main->pitch[f + 1] * x);
         const double depth = patch->vibratoCents * std::min(1.0, std::max(0.0, t - .15) * 2.5) + modWheel * 35;
         const double vib = std::sin(6.283185307179586 * (patch->vibratoRate > 0 ? patch->vibratoRate : 5.3) * t);
-        const double pitch = base * bend * var.pitch * std::pow(2.0, (cents + depth * vib) / 1200.0);
+        const double pitch = base * bend * var.pitch * slideFactor() * std::pow(2.0, (cents + depth * vib) / 1200.0);
 
         if (readers > 0) { renderTable(left, right, n, f, x, g, pitch); return; }
 
@@ -233,6 +235,10 @@ public:
     }
 
 private:
+    // portamento: the pitch glides in equal steps of the logarithm from the earlier note
+    double slideFactor() const {
+        return var.glideTime > 0 && t < var.glideTime ? std::pow((double)var.glide, 1.0 - t / var.glideTime) : 1.0;
+    }
     using Source = SpecNote;
     float noiseScale = 1, envelope[kFrames] = {}, partialSum = 0, lastLevel = 0;
     float pairs[(kTable + 1) * 2];          // two spectra side by side: one memory line serves both
@@ -421,7 +427,7 @@ private:
         if (d.sweepDepth > 0) bright = std::clamp(bright * (1 - d.sweepDepth) + d.sweepDepth * (.5f + 4 * wave(float(d.sweep * t) - .25f) * .125f), 0.f, 1.f);
         const double depth = d.vibratoCents * std::min(1.0, std::max(0.0, t - .2) * 2.0) + modWheel * 35;
         const double vib = std::sin(6.283185307179586 * (d.vibratoRate > 0 ? d.vibratoRate : 5.3) * t);
-        const double hz = noteHz * bend * var.pitch * std::pow(2.0, depth * vib / 1200.0);
+        const double hz = noteHz * bend * var.pitch * slideFactor() * std::pow(2.0, depth * vib / 1200.0);
 
         float acc[2][32][4] = {};
         readTables(acc, n, hz, target, bright, .03f);                   // table = dark, second = bright

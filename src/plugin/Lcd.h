@@ -76,7 +76,7 @@ public:
         text(juce::String::formatted("%03d", program + 1), 90, 4);
         text(sound.toUpperCase().substring(0, 24), 130, 4);
         text(kind.toUpperCase(), 340, 4, bank != 0);
-        text(juce::String::formatted("VOICES %03d/256", processor.voices.load()), glass.getWidth() - 160, 4);
+        text(juce::String::formatted("VOICES %03d/%03d", processor.voices.load(), processor.voiceCap.load()), glass.getWidth() - 170, 4);
 
         // 16 part meters, ten segments each
         const float x0 = glass.getX() + 12, top = glass.getY() + 30, w = (glass.getWidth() - 150) / 16.f;
@@ -97,6 +97,7 @@ public:
             g.fillRect(ox + s * 5.f, glass.getY() + 48.f, 3.f, 12.f);
         }
         text(juce::String::formatted("VOL %3d%%", (int)std::round(*processor.volume * 100)), (int)(ox - glass.getX()), 64);
+        text(juce::String::formatted("CPU %3d%%", (int)std::round(processor.cpuLoad.load() * 100)), (int)(ox - glass.getX()), 82, processor.voiceCap.load() >= fmvst::Synth::kPolyphony);
         const bool muted = (processor.muteMask.load() >> part & 1) != 0, soloed = processor.solo.load() == part;
         if (muted || soloed) text(muted ? "MUTE" : "SOLO", (int)(ox - glass.getX()) + 80, 64);
 

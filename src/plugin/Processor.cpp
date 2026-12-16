@@ -12,9 +12,10 @@ FmvstProcessor::FmvstProcessor()
     addParameter(edit[2] = new juce::AudioParameterFloat(juce::ParameterID{"release", 1}, "Release", .3f, 3.f, 1.f));
     for (int i = 0; i < 4; ++i)
         addParameter(piano[(size_t)i] = new juce::AudioParameterFloat(juce::ParameterID{ids[i], 1}, names[i], 0.f, 1.f, defaults[i]));
+    for (size_t i = 0; i < 16; ++i) { partVolume[i] = 100; partPan[i] = 64; partDrum[i] = i == 9; }     // what a GM reset gives, until the audio thread reports
 }
 
-void FmvstProcessor::prepareToPlay(double rate, int) { synth.prepare(rate); keys.reset(); pending = true; }
+void FmvstProcessor::prepareToPlay(double rate, int) { sampleRate = rate; governor.reset(); synth.polyLimit = fmvst::Synth::kPolyphony; synth.prepare(rate); keys.reset(); pending = true; }
 
 bool FmvstProcessor::isBusesLayoutSupported(const BusesLayout& l) const {
     return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
@@ -22,6 +23,7 @@ bool FmvstProcessor::isBusesLayoutSupported(const BusesLayout& l) const {
 
 void FmvstProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
     juce::ScopedNoDenormals noDenormals;
+    const auto started = juce::Time::getHighResolutionTicks();
     const int total = buffer.getNumSamples();
     if (resetRequested.exchange(false)) {
         synth.reset(); current = 0; bank = 0; pending = true; keys.reset();
@@ -30,6 +32,7 @@ void FmvstProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
     synth.master = *volume;
     synth.userTone = *edit[0]; synth.userAttack = *edit[1]; synth.userRelease = *edit[2];
     if (pending.exchange(false)) { synth.controller(0, 0, bank); synth.programChange(0, current); }
+    if (cmdHead.load() - cmdTail > kCmds) cmdTail = cmdHead.load() - kCmds;     // the display ran ahead of the audio thread: keep the newest
     while (cmdTail != cmdHead.load()) {                  // what the display asked for
         const uint32_t v = cmds[(size_t)(cmdTail % kCmds)].load();
         ++cmdTail;
@@ -59,7 +62,13 @@ void FmvstProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
     for (int i = 0; i < 16; ++i) {
         level[(size_t)i] = synth.meter[(size_t)i].load();
         partProgram[(size_t)i] = synth.program(i); partBank[(size_t)i] = synth.bankOf(i); partDrum[(size_t)i] = synth.isDrum(i);
+        partVolume[(size_t)i] = synth.volumeOf(i); partPan[(size_t)i] = synth.panOf(i);
+        partReverb[(size_t)i] = synth.reverbOf(i); partChorus[(size_t)i] = synth.chorusOf(i); partDelay[(size_t)i] = synth.delayOf(i);
     }
+    // safety valve: when rendering keeps coming close to the deadline, fewer voices are allowed until there is room again
+    const double busy = juce::Time::highResolutionTicksToSeconds(juce::Time::getHighResolutionTicks() - started);
+    synth.polyLimit = governor.update(busy, total / sampleRate);
+    cpuLoad = (float)governor.loadNow(); voiceCap = governor.limit();
     voices = synth.activeVoices();
     float peak = 0;
     for (int c = 0; c < 2; ++c) peak = std::max(peak, buffer.getMagnitude(c, 0, total));
@@ -105,6 +114,9 @@ const juce::String FmvstProcessor::getProgramName(int index) {
     return index >= 0 && index < 128 ? fmvst::gmPatch(index).name : "";
 }
 
+// State: the original fields first (older versions read only those), then a marker and all 16 parts.
+static constexpr int kStateMarker = 0x464d5633;     // "FMV3"
+
 void FmvstProcessor::getStateInformation(juce::MemoryBlock& data) {
     juce::MemoryOutputStream out(data, false);
     out.writeInt(current);
@@ -112,6 +124,13 @@ void FmvstProcessor::getStateInformation(juce::MemoryBlock& data) {
     out.writeInt(bank);
     out.writeFloat(*volume);
     for (auto* p : edit) out.writeFloat(*p);
+    out.writeInt(kStateMarker);
+    out.writeInt((int)muteMask.load());
+    for (size_t i = 0; i < 16; ++i) {
+        out.writeInt(partProgram[i]); out.writeInt(partBank[i]); out.writeInt(partDrum[i] ? 1 : 0);
+        out.writeInt(partVolume[i]); out.writeInt(partPan[i]);
+        out.writeInt(partReverb[i]); out.writeInt(partChorus[i]); out.writeInt(partDelay[i]);
+    }
 }
 
 void FmvstProcessor::setStateInformation(const void* data, int size) {
@@ -122,6 +141,16 @@ void FmvstProcessor::setStateInformation(const void* data, int size) {
     if (in.getNumBytesRemaining() >= 4) setBank(in.readInt());
     if (in.getNumBytesRemaining() >= 4) *volume = in.readFloat();
     for (auto* p : edit) if (in.getNumBytesRemaining() >= 4) *p = in.readFloat();
+    if (in.getNumBytesRemaining() < 8 + 16 * 32 || in.readInt() != kStateMarker) return;      // an older state: part 1 only
+    muteMask = (uint32_t)in.readInt();
+    for (int ch = 0; ch < 16; ++ch) {
+        const int program = in.readInt(), b = in.readInt(), drum = in.readInt();
+        const int vals[5] = {in.readInt(), in.readInt(), in.readInt(), in.readInt(), in.readInt()};
+        const int ccs[5] = {7, 10, 91, 93, 94};
+        if (!drum) post(kBank, ch, juce::jlimit(0, 127, b));
+        post(kProgram, ch, juce::jlimit(0, 127, program));
+        for (int k = 0; k < 5; ++k) post(kController, ch, ccs[k], juce::jlimit(0, 127, vals[k]));
+    }
 }
 
 juce::AudioProcessorEditor* FmvstProcessor::createEditor() { return new FmvstEditor(*this); }

@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "../dsp/Synth.h"
+#include "../dsp/Governor.h"
 #include "../bank/Variations.h"
 
 class FmvstProcessor : public juce::AudioProcessor {
@@ -56,18 +57,23 @@ public:
     std::array<std::atomic<int>, 16> partProgram {}, partBank {};
     std::array<std::atomic<bool>, 16> partDrum {};
     std::atomic<int> voices { 0 };
+    std::array<std::atomic<int>, 16> partVolume {}, partPan {}, partReverb {}, partChorus {}, partDelay {};   // controller values 0..127
+    std::atomic<float> cpuLoad { 0 };          // share of the real-time budget the last blocks used
+    std::atomic<int> voiceCap { 256 };         // voice limit set by the CPU safety valve
     std::atomic<float> outPeak { 0 };
 private:
     void note(int kind, int ch, int a, int b) { eventLog[(size_t)(logHead % kLog)] = (uint32_t)(kind << 24 | ch << 16 | a << 8 | b); ++logHead; }
     std::array<std::atomic<uint32_t>, kLog> eventLog {};
     std::atomic<int> logHead { 0 };
     std::atomic<bool> resetRequested { false };
-    static constexpr int kCmds = 64;
+    static constexpr int kCmds = 512;
     std::array<std::atomic<uint32_t>, kCmds> cmds {};
     std::atomic<int> cmdHead { 0 };
     int cmdTail = 0;
     void handle(const juce::MidiMessage&);
     fmvst::Synth synth;
+    fmvst::Governor governor;
+    double sampleRate = 48000;
     std::atomic<int> current { 0 }, bank { 0 };
     std::atomic<bool> pending { true };   // apply `current` on the audio thread
 };

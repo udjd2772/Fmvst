@@ -45,6 +45,48 @@ FmvstEditor::FmvstEditor(FmvstProcessor& p)
     reset.onClick = [this] { processor.requestReset(); };
     addAndMakeVisible(reset);
     addAndMakeVisible(keyboard);
+    static const int kControllers[5] = {7, 10, 91, 93, 94};
+    const char* mixNames[5] = {"VOL", "PAN", "REV", "CHO", "DLY"};
+    for (size_t i = 0; i < 5; ++i) {
+        mix[i].setSliderStyle(juce::Slider::LinearHorizontal);
+        mix[i].setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
+        mix[i].setRange(0, 127, 1);
+        mix[i].setDoubleClickReturnValue(true, i == 0 ? 100 : i == 1 ? 64 : 0);
+        mix[i].setTooltip(i == 0 ? "Volume of this part (CC 7)" : i == 1 ? "Pan of this part (CC 10)" : i == 2 ? "Reverb send (CC 91)" : i == 3 ? "Chorus send (CC 93)" : "Delay send (CC 94)");
+        mix[i].onValueChange = [this, i] {
+            if (mix[i].isMouseButtonDown() || mix[i].hasKeyboardFocus(false))
+                processor.post(FmvstProcessor::kController, lcd.part(), kControllers[i], (int)mix[i].getValue());
+        };
+        mixLabels[i].setText(mixNames[i], juce::dontSendNotification);
+        addAndMakeVisible(mix[i]);
+        addAndMakeVisible(mixLabels[i]);
+    }
+    mixPart.setColour(juce::Label::textColourId, juce::Colour(0xffff9d1e));
+    addAndMakeVisible(mixPart);
+    save.setTooltip("Save all 16 parts and the knobs to a file");
+    load.setTooltip("Load a saved setup");
+    save.onClick = [this] {
+        chooser = std::make_unique<juce::FileChooser>("Save setup", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Fmvst setup.fmvst"), "*.fmvst");
+        chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                             [this](const juce::FileChooser& c) {
+                                 auto f = c.getResult();
+                                 if (f == juce::File()) return;
+                                 juce::MemoryBlock block; processor.getStateInformation(block);
+                                 f.withFileExtension("fmvst").replaceWithData(block.getData(), block.getSize());
+                             });
+    };
+    load.onClick = [this] {
+        chooser = std::make_unique<juce::FileChooser>("Load setup", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory), "*.fmvst");
+        chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                             [this](const juce::FileChooser& c) {
+                                 auto f = c.getResult();
+                                 if (!f.existsAsFile()) return;
+                                 juce::MemoryBlock block;
+                                 if (f.loadFileAsData(block) && block.getSize() > 0) processor.setStateInformation(block.getData(), (int)block.getSize());
+                             });
+    };
+    addAndMakeVisible(save);
+    addAndMakeVisible(load);
     const char* names[7] = {"Brightness", "Warmth", "Resonance", "Space", "Tone", "Attack", "Release"};
     for (size_t i = 0; i < 7; ++i) {
         knobs[i].setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
@@ -55,7 +97,7 @@ FmvstEditor::FmvstEditor(FmvstProcessor& p)
         addAndMakeVisible(knobs[i]);
         addAndMakeVisible(labels[i]);
     }
-    setSize(720, 410);
+    setSize(720, 450);
     timerCallback();
     startTimerHz(20);
 }
@@ -93,7 +135,17 @@ void FmvstEditor::resized() {
         labels[i].setBounds(cell.removeFromBottom(20));
         knobs[i].setBounds(cell);
     }
-    area.removeFromTop(6);
+    area.removeFromTop(4);
+    auto strip = area.removeFromTop(28);
+    mixPart.setBounds(strip.removeFromLeft(64));
+    load.setBounds(strip.removeFromRight(52)); strip.removeFromRight(4);
+    save.setBounds(strip.removeFromRight(52)); strip.removeFromRight(6);
+    for (size_t i = 0; i < 5; ++i) {
+        auto cell = strip.removeFromLeft(strip.getWidth() / int(5 - i));
+        mixLabels[i].setBounds(cell.removeFromLeft(34));
+        mix[i].setBounds(cell.reduced(2, 0));
+    }
+    area.removeFromTop(4);
     keyboard.setBounds(area);
 }
 
@@ -131,8 +183,17 @@ void FmvstEditor::stepVariation(int d) {
     processor.post(FmvstProcessor::kBank, part, fmvst::kKinds[(index + d + fmvst::kKindCount) % fmvst::kKindCount].bank);
 }
 
+void FmvstEditor::syncMixer() {
+    const size_t part = (size_t)lcd.part();
+    const int values[5] = {processor.partVolume[part], processor.partPan[part], processor.partReverb[part], processor.partChorus[part], processor.partDelay[part]};
+    for (size_t i = 0; i < 5; ++i)
+        if (!mix[i].isMouseButtonDown()) mix[i].setValue(values[i], juce::dontSendNotification);
+    mixPart.setText(juce::String::formatted("PART %02d", (int)part + 1), juce::dontSendNotification);
+}
+
 void FmvstEditor::timerCallback() {
     lcd.update();
+    syncMixer();
     const int part = lcd.part();
     const bool drum = processor.partDrum[(size_t)part].load();
     if (drum != soundsAreKits) fillSounds(drum);

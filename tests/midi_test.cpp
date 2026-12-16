@@ -1,6 +1,8 @@
 // MIDI behaviour: controllers, RPN/NRPN, pedals, tuning, system exclusive, drum parts and garbage input.
 #include "../src/dsp/Synth.h"
+#include "../src/dsp/Governor.h"
 #include <cstdio>
+#include <algorithm>
 #include <memory>
 #include <random>
 #include <vector>
@@ -227,6 +229,100 @@ int main() {
         s.noteOn(1, 76, 90); render(s, .3);
         CHECK(rms(render(s, .2)) > .003, "unmuted part is silent");
         s.muted[0] = false;
+    }
+    // portamento: CC 65 on, CC 5 time. The second note starts low and glides up; without it the pitch is right away
+    for (int on = 0; on < 2; ++on) {
+        fresh(s); s.programChange(0, 73);
+        if (on) { s.controller(0, 65, 127); s.controller(0, 5, 64); }
+        s.noteOn(0, 60, 80); render(s, .5); s.noteOff(0, 60); render(s, .3);
+        s.noteOn(0, 72, 80);
+        const double early = pitch(render(s, .12), c4 * 2), later = pitch(render(s, 1.2), c4 * 2);
+        render(s, .2);
+        const double settled = pitch(render(s, .6), c4 * 2);
+        if (on) std::printf("portamento: %.1f Hz at start, %.1f Hz later, %.1f Hz settled (target %.1f)\n", early, later, settled, c4 * 2);
+        if (on) {
+            CHECK(early < c4 * 2 * .93, "portamento: starts at %.1f Hz, not below the target", early);
+            CHECK(later > early, "portamento: pitch does not rise (%.1f -> %.1f)", early, later);
+            CHECK(std::fabs(cents(settled, c4 * 2)) < 40, "portamento: ends %.1f cents off", cents(settled, c4 * 2));
+        } else CHECK(std::fabs(cents(early, c4 * 2)) < 60, "no portamento but pitch starts %.1f cents off", cents(early, c4 * 2));
+    }
+    // portamento control (CC 84): the next note slides from the key given
+    {
+        fresh(s); s.programChange(0, 73);
+        s.controller(0, 65, 127); s.controller(0, 5, 100); s.controller(0, 84, 48);
+        s.noteOn(0, 60, 80);
+        const double early = pitch(render(s, .12), c4);
+        CHECK(early < c4 * .9, "CC84: starts at %.1f Hz (want below %.1f)", early, c4 * .9);
+    }
+    // polyphonic key pressure opens the vibrato of that key
+    {
+        double spread[2];
+        for (int on = 0; on < 2; ++on) {
+            fresh(s); s.programChange(0, 73);
+            s.noteOn(0, 60, 80); if (on) s.polyPressure(0, 60, 127);
+            render(s, .6);
+            double lo = 1e9, hi = -1e9;
+            for (int i = 0; i < 16; ++i) { const double c = cents(pitch(render(s, .1), c4), c4); lo = std::min(lo, c); hi = std::max(hi, c); }
+            spread[on] = hi - lo;
+        }
+        std::printf("poly pressure vibrato spread %.1f cents (off %.1f)\n", spread[1], spread[0]);
+        CHECK(spread[1] > spread[0] + 10, "poly pressure vibrato %.1f vs %.1f cents", spread[1], spread[0]);
+    }
+    // GS reverb macro: a hall rings far longer than a small room
+    {
+        double tail[2];
+        for (int hall = 0; hall < 2; ++hall) {
+            fresh(s); sx(s, gs(0x40, 0x01, 0x30, {hall ? 4 : 0}), 0);
+            s.programChange(0, 73); s.controller(0, 91, 127);
+            s.noteOn(0, 72, 100); render(s, .3); s.noteOff(0, 72); render(s, .9);
+            tail[hall] = rms(render(s, .6));
+        }
+        std::printf("reverb tail hall %.5f room %.5f\n", tail[1], tail[0]);
+        CHECK(tail[1] > tail[0] * 1.5, "GS reverb: hall tail %.5f vs room %.5f", tail[1], tail[0]);
+        fresh(s); sx(s, {0x7f, 0x7f, 0x04, 0x05, 1, 1, 1, 1, 1, 1, 100}, 0);            // GM2 reverb time
+        s.programChange(0, 73); s.controller(0, 91, 127); s.noteOn(0, 72, 100); render(s, .3); s.noteOff(0, 72); render(s, .9);
+        CHECK(rms(render(s, .6)) > tail[0], "GM2 reverb time 100 not longer than a small room");
+    }
+    // chorus macros and parameters keep the output finite and audible (flanger, short delay with feedback)
+    for (int type = 0; type < 8; ++type) {
+        fresh(s); sx(s, gs(0x40, 0x01, 0x38, {type}), 0); sx(s, gs(0x40, 0x01, 0x3b, {127}), 0); sx(s, gs(0x40, 0x01, 0x3e, {127}), 0);
+        s.programChange(0, 48); s.controller(0, 93, 127); s.noteOn(0, 60, 90);
+        CHECK(rms(render(s, .8)) > .002, "chorus type %d silent", type);
+        { const auto o = render(s, .3); CHECK(std::all_of(o.begin(), o.end(), [](float v) { return std::fabs(v) < 3.f; }), "chorus type %d runaway", type); }
+    }
+    // delay send (CC 94): an echo of a drum hit comes back later than 0.2 s
+    {
+        double late[2];
+        for (int send = 0; send < 2; ++send) {
+            fresh(s); sx(s, gs(0x40, 0x01, 0x50, {0}), 0);                 // 0.2 s on both sides
+            s.controller(9, 94, send ? 127 : 0);
+            s.noteOn(9, 38, 120); render(s, .25);
+            late[send] = rms(render(s, .1));
+        }
+        std::printf("echo %.5f dry %.5f\n", late[1], late[0]);
+        CHECK(late[1] > late[0] * 1.5 && late[1] > .0005, "delay send: echo %.5f vs dry %.5f", late[1], late[0]);
+    }
+    // voice limit: the synth never sounds more voices than it is allowed
+    {
+        fresh(s); s.polyLimit = 32; s.programChange(0, 48);
+        for (int k = 0; k < 100; ++k) { s.noteOn(0, 30 + k % 60, 80); if (k % 8 == 0) render(s, .01); }
+        render(s, .05);
+        CHECK(s.activeVoices() <= 32, "voice limit 32 but %d voices sound", s.activeVoices());
+        s.polyLimit = Synth::kPolyphony;
+    }
+    // CPU governor: heavy load lowers the limit, light load brings it back, it never leaves its range
+    {
+        Governor g(256, 32);
+        for (int i = 0; i < 400; ++i) g.update(.0030, .0027);              // over budget
+        CHECK(g.limit() < 100 && g.limit() >= 32, "governor limit %d after overload", g.limit());
+        const int low = g.limit();
+        for (int i = 0; i < 100; ++i) g.update(.0012, .0027);              // 45 percent: hold, do not shed
+        CHECK(g.limit() >= low, "governor shed voices at moderate load");
+        for (int i = 0; i < 8000; ++i) g.update(.0004, .0027);
+        CHECK(g.limit() == 256, "governor did not recover (%d)", g.limit());
+        Governor h(256, 32);
+        for (int i = 0; i < 2000; ++i) h.update(.0010, .0027);             // normal load: never touches the limit
+        CHECK(h.limit() == 256, "governor shed voices at normal load (%d)", h.limit());
     }
     // robustness: random and malformed input never produces NaN, crashes, or runaway levels
     {
