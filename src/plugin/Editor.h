@@ -2,9 +2,26 @@
 #include "Processor.h"
 #include "Lcd.h"
 
+// The same orange as the display: knob arcs, slider tracks and thumbs, and the combo box highlights.
+struct OrangeLook : juce::LookAndFeel_V4 {
+    OrangeLook() {
+        const auto orange = juce::Colour(0xffff9d1e), dark = juce::Colour(0xff4a2e0c);
+        auto scheme = getCurrentColourScheme();
+        scheme.setUIColour(juce::LookAndFeel_V4::ColourScheme::highlightedFill, orange);
+        scheme.setUIColour(juce::LookAndFeel_V4::ColourScheme::defaultFill, orange);
+        setColourScheme(scheme);
+        setColour(juce::Slider::rotarySliderFillColourId, orange);
+        setColour(juce::Slider::rotarySliderOutlineColourId, dark);
+        setColour(juce::Slider::trackColourId, orange);
+        setColour(juce::Slider::backgroundColourId, dark);
+        setColour(juce::Slider::thumbColourId, juce::Colour(0xffffc46a));
+    }
+};
+
 class FmvstEditor : public juce::AudioProcessorEditor, private juce::Timer {
 public:
     explicit FmvstEditor(FmvstProcessor&);
+    ~FmvstEditor() override { setLookAndFeel(nullptr); }
     void paint(juce::Graphics&) override;
     void resized() override;
 private:
@@ -14,6 +31,7 @@ private:
     void stepVariation(int d);
     void stepPart(int d);
     void syncMixer();
+    OrangeLook look;                          // declared first: it must outlive every child that uses it
     FmvstProcessor& processor;
     juce::ComboBox sounds, variations;
     std::array<juce::Slider, 7> knobs;

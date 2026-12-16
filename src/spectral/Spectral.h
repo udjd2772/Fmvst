@@ -45,6 +45,7 @@ struct Variation {
     float skip = 0;           // seconds of the onset left out: a note joined to the one before it
     float glide = 1;          // portamento: the note starts at this frequency factor and slides to its own pitch
     float glideTime = 0;      // seconds the slide takes
+    float metal = 0;          // cymbals and hats: share of the upper noise power that is turned into ringing modes (0 = none)
 };
 
 // Synth sounds (programs 81-104) are not fitted to anything: they are designed here.
@@ -157,7 +158,32 @@ public:
         for (int bnd = 0; bnd < kBands; ++bnd)
             for (int f = 0; f < kFrames; ++f) if (main->noise[bnd * kFrames + f] > 70) { top = bnd + 1; break; }
         bandGroups = (top + 3) / 4;
-        for (int i = 0; i < kBands; ++i) { z1[i] = z2[i] = bandAmp[i] = 0; }
+        for (int i = 0; i < kBands; ++i) { z1[i] = z2[i] = bandAmp[i] = 0; noiseKeep[i] = 1; }
+        modes = 0; modeGroups = 0; modeShare = 0;
+        if (p.drum && var.metal > 0 && top > kFirstModeBand) {
+            const double ratio = std::pow((double)kBandHigh / kBandLow, 1.0 / (kBands - 1));
+            modeShare = std::min(.9f, var.metal);
+            for (int bnd = kFirstModeBand; bnd < std::min(top, kBands); ++bnd) {
+                const double fc = kBandLow * std::pow(ratio, bnd);
+                if (fc > sr * .42) break;
+                noiseKeep[bnd] = std::sqrt(1.f - modeShare);
+                const int first = modes;
+                const float sigma = .6f + 2.f * (modeShare - .6f);                  // a ride rings more unevenly than a hat
+                for (int j = 0; j < kModesPerBand && modes < kModes; ++j, ++modes) {
+                    mgain[modes] = std::exp(sigma * (random() + random() + random()) * 1.f);
+                    const double u = (j + .5 + .4 * random()) / kModesPerBand;     // spread over the band, in log frequency
+                    mfreq[modes] = float(fc * std::pow(ratio, u - .5));
+                    const float ph = 3.14159f * random();
+                    mre[modes] = std::cos(ph); mim[modes] = std::sin(ph); mamp[modes] = 0;
+                    mflut[modes] = 3.14159f * random(); mrate[modes] = .7f + 5.f * std::fabs(random());
+                    mpan[modes] = .8f * random(); mband[modes] = (uint8_t)bnd;
+                }
+                float power = 0; for (int i = first; i < modes; ++i) power += mgain[i] * mgain[i];
+                if (power > 0) for (int i = first; i < modes; ++i) mgain[i] *= std::sqrt((modes - first) / power);   // the band keeps its total power
+            }
+            modeGroups = (modes + 3) / 4;
+            for (int i = modes; i < modeGroups * 4; ++i) { mre[i] = 1; mim[i] = mamp[i] = mfreq[i] = mflut[i] = mrate[i] = mpan[i] = mgain[i] = 0; mband[i] = 0; }
+        }
         if (var.tilt != 0) {
             const double step = std::pow((double)kBandHigh / kBandLow, 1.0 / (kBands - 1));
             for (int i = 0; i < kBands; ++i) norm[i] = bankNorm[i] * tiltGain(kBandLow * std::pow(step, i), p.drum ? 500.0 : noteHz);
@@ -229,6 +255,7 @@ public:
             u.store(re + i); v.store(im + i); e.store(amp + i);
         }
 
+        if (modes > 0) renderModes(acc, n, f, x, g, base * bend * var.pitch * slideFactor(), loud);   // fixed lines: no pitch track
         addNoise(acc, n, f, x, g, loud);
 
         finish(left, right, n, acc, loud);
@@ -499,12 +526,52 @@ private:
         if ((dying && fade <= 0) || (t > .1 && loud < 3e-5f) || t > 60) active = false;
     }
 
+    void renderModes(float (&acc)[2][32][4], int n, int f, float x, float g, double pitch, float& loud) {
+        float bandRms[kBands];
+        for (int i = 0; i < kBands; ++i) bandRms[i] = -1.f;
+        const float share = 1.12f * std::sqrt(2.f * modeShare / kModesPerBand);
+        float om[kModes], c[kModes], s[kModes], step[kModes], gl[kModes], gr[kModes];
+        bool sounding[kModes / 4] = {};
+        for (int i = 0; i < modeGroups * 4; ++i) {
+            float target = 0; double hz = 0;
+            if (i < modes) {
+                hz = mfreq[i] * pitch;
+                if (hz < sr * .46) {
+                    float& rms = bandRms[mband[i]];
+                    if (rms < 0) rms = value(&Source::noise, mband[i], f, x);
+                    target = rms * g * share * mgain[i] * (1 + .45f * wave(float(mrate[i] * t) + mflut[i] * .159155f));
+                }
+            }
+            om[i] = hz < sr * .46 ? float(6.283185307179586 * hz / sr) : 0.f;
+            step[i] = (target - mamp[i]) / n;
+            gl[i] = 1 - mpan[i]; gr[i] = 1 + mpan[i];
+            loud += target;
+            if (target > kInaudible || mamp[i] > kInaudible) sounding[i / 4] = true;
+            const float m = 1.5f - .5f * (mre[i] * mre[i] + mim[i] * mim[i]);
+            mre[i] *= m; mim[i] *= m;
+        }
+        for (int i = 0; i < modeGroups * 4; i += 4) if (sounding[i / 4]) rotation(om + i, c + i, s + i);
+        for (int i = 0; i < modeGroups * 4; i += 4) {
+            if (!sounding[i / 4]) continue;
+            F4 u = F4::load(mre + i), v = F4::load(mim + i), e = F4::load(mamp + i);
+            const F4 cr = F4::load(c + i), sr4 = F4::load(s + i), d = F4::load(step + i), l = F4::load(gl + i), r = F4::load(gr + i);
+            for (int k = 0; k < n; ++k) {
+                const F4 nu = u * cr - v * sr4;
+                v = u * sr4 + v * cr; u = nu; e = e + d;
+                const F4 y = v * e;
+                (F4::load(acc[0][k]) + y * l).store(acc[0][k]);
+                (F4::load(acc[1][k]) + y * r).store(acc[1][k]);
+            }
+            u.store(mre + i); v.store(mim + i); e.store(mamp + i);
+        }
+    }
+
     void addNoise(float (&acc)[2][32][4], int n, int f, float x, float g, float& loud) {
         if (bandGroups <= 0) return;
         float bstep[kBands] = {};
         bool heard[kBands / 4] = {};
         for (int i = 0; i < bandGroups * 4; ++i) {
-            const float target = value(&Source::noise, i, f, x) * g * norm[i];
+            const float target = value(&Source::noise, i, f, x) * g * norm[i] * noiseKeep[i];
             bstep[i] = (target - bandAmp[i]) / n;
             loud += target / norm[i];
             if (target > kInaudible || bandAmp[i] > kInaudible) heard[i / 4] = true;
@@ -536,6 +603,12 @@ private:
     double sr = 48000, t = 0, base = 1;
     float gain = 1, mix = 0, releaseGain = 1, fade = 1, fadeStep = 0, x1 = 0, x2 = 0;
     int count = 0, groups = 0, bandGroups = 0;
+    // Cymbals: a smooth noise band is a hiss. Part of the upper bands is played as many ringing modes at fixed frequencies instead.
+    static constexpr int kModes = 136, kModesPerBand = 12, kFirstModeBand = 9;
+    int modes = 0, modeGroups = 0;
+    float modeShare = 0, noiseKeep[kBands];
+    float mre[kModes], mim[kModes], mamp[kModes], mfreq[kModes], mflut[kModes], mrate[kModes], mpan[kModes], mgain[kModes];
+    uint8_t mband[kModes];
     uint32_t rng = 1;
     float re[kMaxPartials], im[kMaxPartials], amp[kMaxPartials], pan[kMaxPartials], wobble[kMaxPartials], speed[kMaxPartials];
     float z1[kBands], z2[kBands], bandAmp[kBands], nb0[kBands], na1[kBands], na2[kBands], norm[kBands];

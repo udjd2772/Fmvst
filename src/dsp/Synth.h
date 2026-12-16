@@ -510,6 +510,9 @@ private:
             if (program >= 16 && program < 24 && low) { kit.gain = 1.25f; kit.pitch = .92f; kit.decay = .75f; }
             else if (program >= 32 && program < 40) { kit.tilt = -1.5f; kit.gain = .85f; if (low) kit.pitch = 1.07f; }
             else if (program >= 48 && program < 56 && low) { kit.pitch = .9f; kit.decay = .65f; }
+            if (note == 51 || note == 53 || note == 59) kit.metal = .85f;                                       // rides and bells ring the most
+            else if (note == 49 || note == 52 || note == 55 || note == 57) kit.metal = .8f;                     // crashes, china, splash
+            else if (note == 42 || note == 44 || note == 46) kit.metal = .6f;                                   // hi-hats
             kit.gain *= parts[ch].drumLevel[(size_t)note]; kit.pitch *= parts[ch].drumPitch[(size_t)note];
             makeRoom();
             auto& voice = slot(spec);

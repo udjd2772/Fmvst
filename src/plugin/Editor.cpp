@@ -2,6 +2,7 @@
 
 FmvstEditor::FmvstEditor(FmvstProcessor& p)
     : AudioProcessorEditor(p), processor(p), lcd(p), keyboard(p.keys, juce::MidiKeyboardComponent::horizontalKeyboard) {
+    setLookAndFeel(&look);
     fillSounds(false);
     sounds.onChange = [this] { if (sounds.getSelectedId() > 0) processor.post(FmvstProcessor::kProgram, lcd.part(), sounds.getSelectedId() - 1); };
     addAndMakeVisible(sounds);
