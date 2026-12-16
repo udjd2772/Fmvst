@@ -35,11 +35,12 @@ public:
     std::array<juce::AudioParameterFloat*, 4> piano {};   // brightness, warmth, resonance, space
     juce::AudioParameterFloat* volume = nullptr;          // master volume
     std::array<juce::AudioParameterFloat*, 3> edit {};    // tone, attack, release for every sound but the pianos
+    std::array<juce::AudioParameterFloat*, 4> outStage {};     // output stage: low shelf, high shelf (dB), drive, compressor
 
     void requestReset() { resetRequested = true; }
 
     // Commands from the display to any part, applied on the audio thread (one writer, the editor).
-    enum Command { kProgram = 1, kBank = 2, kController = 3 };
+    enum Command { kProgram = 1, kBank = 2, kController = 3, kEffect = 4 };   // kEffect: a = 0 reverb, 1 chorus, 2 delay; b = type
     void post(int kind, int ch, int a, int b = 0) {
         const int h = cmdHead.load();
         cmds[(size_t)(h % kCmds)].store((uint32_t)(kind << 24 | ch << 16 | a << 8 | b));
@@ -58,6 +59,8 @@ public:
     std::array<std::atomic<bool>, 16> partDrum {};
     std::atomic<int> voices { 0 };
     std::array<std::atomic<int>, 16> partVolume {}, partPan {}, partReverb {}, partChorus {}, partDelay {};   // controller values 0..127
+    std::array<std::array<std::atomic<int>, 5>, 16> partSound {};    // CC 74, 73, 72, 75, 77
+    std::array<std::atomic<int>, 3> fxType {};                       // reverb, chorus, delay
     std::atomic<float> cpuLoad { 0 };          // share of the real-time budget the last blocks used
     std::atomic<int> voiceCap { 256 };         // voice limit set by the CPU safety valve
     std::atomic<float> outPeak { 0 };
@@ -66,11 +69,30 @@ private:
     std::array<std::atomic<uint32_t>, kLog> eventLog {};
     std::atomic<int> logHead { 0 };
     std::atomic<bool> resetRequested { false };
+
+public:
+    // MIDI file player: the file is played through the same path as live input.
+    bool loadMidiFile(const juce::File& file);
+    void play() { if (!hasSong.load()) return; if (playPos.load() <= 0) resetRequested = true; playing = true; }
+    void pause() { playing = false; panic = true; }
+    void stopSong() { playing = false; playPos = 0; seek = true; panic = true; }
+    std::atomic<bool> playing { false }, loopSong { false }, hasSong { false };
+    std::atomic<double> songSeconds { 0 }, songLength { 0 };
+    juce::String songName() const { const juce::ScopedLock l(nameLock); return name; }
+private:
+    juce::MidiMessageSequence song;
+    juce::SpinLock songLock;
+    mutable juce::CriticalSection nameLock;
+    juce::String name;
+    std::atomic<long long> playPos { 0 };
+    std::atomic<bool> seek { false }, panic { false };
+    int nextEvent = 0;
     static constexpr int kCmds = 512;
     std::array<std::atomic<uint32_t>, kCmds> cmds {};
     std::atomic<int> cmdHead { 0 };
     int cmdTail = 0;
     void handle(const juce::MidiMessage&);
+    void feedSong(juce::MidiBuffer&, int total);
     fmvst::Synth synth;
     fmvst::Governor governor;
     double sampleRate = 48000;

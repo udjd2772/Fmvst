@@ -31,7 +31,7 @@ public:
         concert = voicing == 0;
         if (voicing == 2) { startCp80(ch, n, velocity, tone, stamp); return; }
         using namespace pianodata;
-        channel = ch; note = n; age = stamp; active = held = true; sustained = dying = false; tuned = 1; detune = 1;
+        channel = ch; note = n; age = stamp; active = held = true; sustained = dying = false; tuned = 1; detune = 1; glide = 1; glideTime = glideAge = 0;
         damping = false; t = 0; count = 0; level = 1; fade = 1; rng = (uint32_t)stamp * 2654435761u | 1u;
 
         const int key = std::clamp(n, 21, 108);   // outside the keyboard: transpose the end keys
@@ -142,7 +142,7 @@ public:
     // Electric grand: the recorded partials of the nearest key, with their measured phases.
     void startCp80(int ch, int n, int velocity, const PianoTone& tone, uint64_t stamp) {
         using namespace cpdata;
-        channel = ch; note = n; age = stamp; active = held = true; sustained = dying = false; tuned = 1; detune = 1;
+        channel = ch; note = n; age = stamp; active = held = true; sustained = dying = false; tuned = 1; detune = 1; glide = 1; glideTime = glideAge = 0;
         damping = false; t = 0; count = 0; level = 1; fade = 1; rng = (uint32_t)stamp * 2654435761u | 1u;
 
         int key = 0;
@@ -264,6 +264,7 @@ private:
 public:
     bool concert = true;
     int voicing = 0;
+    double glide = 1, glideTime = 0, glideAge = 0;   // portamento: start ratio, seconds, seconds so far
     double detune = 1;                   // tuning of this note (octave tuning tables, key shift), applied by the synth
 private:
     double tuned = 1;                    // pitch factor the oscillators are running at

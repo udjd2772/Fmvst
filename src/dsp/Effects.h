@@ -118,4 +118,58 @@ private:
     std::array<double, 8> lineMs {};
     int tap[2][4] {};
 };
+
+// Output stage: two shelving equalisers, a saturator and a compressor. With everything at zero it does nothing at all.
+class MasterFx {
+public:
+    void prepare(double rate) { sr = rate; env = 0; for (auto& b : bq) b.z1 = b.z2 = 0; lowDb = highDb = 1e9f; set(0, 0, 0, 0); }
+    // shelves in dB (-12..12), drive and compressor amount 0..1
+    void set(float low, float high, float driveAmount, float compAmount) {
+        low = std::clamp(low, -12.f, 12.f); high = std::clamp(high, -12.f, 12.f);
+        if (low != lowDb) { lowDb = low; shelf(bq[0], bq[1], 180.0, low, false); }
+        if (high != highDb) { highDb = high; shelf(bq[2], bq[3], 4500.0, high, true); }
+        drive = std::clamp(driveAmount, 0.f, 1.f); comp = std::clamp(compAmount, 0.f, 1.f);
+        const double thr = 1.0 - .75 * comp;                       // threshold falls as the amount rises
+        threshold = (float)thr; makeup = (float)std::pow(1.0 / (thr + (1 - thr) / 4.0), .6);
+        attack = (float)std::exp(-1.0 / (.008 * sr)); releaseC = (float)std::exp(-1.0 / (.14 * sr));
+    }
+    bool active() const { return lowDb != 0 || highDb != 0 || drive > 0 || comp > 0; }
+    void process(float& l, float& r) {
+        if (lowDb != 0) { l = bq[0].run(l); r = bq[1].run(r); }
+        if (highDb != 0) { l = bq[2].run(l); r = bq[3].run(r); }
+        if (drive > 0) {
+            const float k = 1.f + 6.f * drive, g = (1.f + .5f * drive) / k;
+            l = std::tanh(l * k) * g; r = std::tanh(r * k) * g;
+        }
+        if (comp > 0) {
+            const float level = std::max(std::fabs(l), std::fabs(r));
+            env = level > env ? attack * env + (1 - attack) * level : releaseC * env + (1 - releaseC) * level;
+            float gain = 1.f;
+            if (env > threshold) gain = (threshold + (env - threshold) * .25f) / env;
+            gain *= makeup;
+            l *= gain; r *= gain;
+        }
+    }
+private:
+    struct Biquad {
+        float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+        float run(float x) { const float y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; }
+    };
+    void shelf(Biquad& a, Biquad& b, double hz, double db, bool high) {
+        const double A = std::pow(10.0, db / 40.0), w = 6.283185307179586 * hz / sr, cw = std::cos(w), sw = std::sin(w);
+        const double alpha = sw / 2 * std::sqrt(2.0), t = 2 * std::sqrt(A) * alpha;
+        double b0, b1, b2, a0, a1, a2;
+        if (!high) {
+            b0 = A * ((A + 1) - (A - 1) * cw + t); b1 = 2 * A * ((A - 1) - (A + 1) * cw); b2 = A * ((A + 1) - (A - 1) * cw - t);
+            a0 = (A + 1) + (A - 1) * cw + t; a1 = -2 * ((A - 1) + (A + 1) * cw); a2 = (A + 1) + (A - 1) * cw - t;
+        } else {
+            b0 = A * ((A + 1) + (A - 1) * cw + t); b1 = -2 * A * ((A - 1) + (A + 1) * cw); b2 = A * ((A + 1) + (A - 1) * cw - t);
+            a0 = (A + 1) - (A - 1) * cw + t; a1 = 2 * ((A - 1) - (A + 1) * cw); a2 = (A + 1) - (A - 1) * cw - t;
+        }
+        for (Biquad* q : {&a, &b}) { q->b0 = float(b0 / a0); q->b1 = float(b1 / a0); q->b2 = float(b2 / a0); q->a1 = float(a1 / a0); q->a2 = float(a2 / a0); }
+    }
+    Biquad bq[4];
+    double sr = 48000;
+    float lowDb = 0, highDb = 0, drive = 0, comp = 0, threshold = 1, makeup = 1, env = 0, attack = .99f, releaseC = .999f;
+};
 } // namespace fmvst

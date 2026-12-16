@@ -29,7 +29,7 @@ public:
         for (auto& d : drums) d.prepare(rate);
         for (auto& v : spec) v.prepare(rate);
         prepareSympathetic();
-        chorus.prepare(rate); reverb.prepare(rate); echo.prepare(rate);
+        chorus.prepare(rate); reverb.prepare(rate); echo.prepare(rate); mfx.prepare(rate); mfxOn = false;
         hall.prepare(rate, 4.2, 3200);             // long, dark tail for the concert piano
         applyEffects();
         limit = 0; tick = 0; clock = 0;
@@ -41,7 +41,7 @@ public:
         for (int ch = 0; ch < 16; ++ch) parts[ch] = {};
         parts[9].drum = true;
         sysVolume = 1; masterFine = 0; masterCoarse = 0; transpose = 0;
-        fx = {};
+        fx = {}; mpeMembers = 0;
         prepare(rate);
     }
 
@@ -62,8 +62,17 @@ public:
         part.poly[(size_t)note] = 0;
         if (part.sostenuto) part.sost[(size_t)note] = false;       // a key struck after the pedal went down is not caught by it
         const double detune = noteDetune(ch, note);
+        // portamento: from the key set by CC 84 (once), otherwise from the note played before
+        double glideRatio = 1, glideSeconds = 0;
+        {
+            const int from = part.portaFrom >= 0 ? part.portaFrom : part.portaLast;
+            if (part.portaOn && from >= 0 && from != note) {
+                glideRatio = std::pow(2.0, (from - note) / 12.0);
+                glideSeconds = .012 + std::pow(part.portaTime / 127.0, 2.0) * 2.4;
+            }
+            part.portaFrom = -1; part.portaLast = note;
+        }
         if (program <= 2) {
-            part.portaFrom = -1; part.portaLast = note;    // a piano cannot slide, but the next sound starts from here
             for (auto& v : piano) if (v.active && v.channel == ch && v.note == note) v.retrigger();
             PianoTone voiced = tone;              // the piano takes a variation through its voicing
             voiced.brightness = std::clamp(voiced.brightness + .13f * kind.voice.tilt + (part.brightness - 64) / 127.f * .5f - (part.soft ? .06f : 0.f), 0.f, 1.f);
@@ -73,14 +82,14 @@ public:
             makeRoom();
             auto& first = slot(piano);
             first.start(ch, note, struck, voiced, stamp, program);
-            first.detune = detune;
+            first.detune = detune; first.glide = glideRatio; first.glideTime = glideSeconds;
             if (kind.layer > 0) {                 // pianos have one voice per key: the layer is a second hammer
                 const int other = note + (kind.layerRatio > 1.5f ? 12 : 0);
                 if (other != note && other < 128) {
                     makeRoom();
                     auto& second = slot(piano);
                     second.start(ch, other, std::max(1, (int)(struck * .6f)), voiced, stamp + 1, program);
-                    second.detune = noteDetune(ch, other);
+                    second.detune = noteDetune(ch, other); second.glide = glideRatio; second.glideTime = glideSeconds;
                 }
             }
             return;
@@ -88,13 +97,7 @@ public:
         for (auto& v : spec) if (v.active && v.channel == ch && v.note == note) { v.held = v.sustained = false; }
         Variation vary = kind.voice;
         vary.pitch *= (float)detune;
-        // portamento: from the key set by CC 84 (once), otherwise from the note played before
-        const int from = part.portaFrom >= 0 ? part.portaFrom : part.portaLast;
-        if (part.portaOn && from >= 0 && from != note) {
-            vary.glide = (float)std::pow(2.0, (from - note) / 12.0);
-            vary.glideTime = .012f + (float)std::pow(part.portaTime / 127.0, 2.0) * 2.4f;
-        }
-        part.portaFrom = -1; part.portaLast = note;
+        vary.glide = (float)glideRatio; vary.glideTime = (float)glideSeconds;
         // sound controllers: brightness (74), release (72), attack (73), decay (75)
         vary.tilt += (part.brightness - 64) / 64.f * 3.f - (part.soft ? .8f : 0.f);
         vary.release *= std::pow(2.f, (part.releaseTime - 64) / 32.f);
@@ -143,6 +146,7 @@ public:
         if ((unsigned)ch > 15u) return;
         auto& p = parts[ch];
         p.program = program & 127;
+        if (mpeMembers > 0 && ch == 0) for (int m = 1; m <= mpeMembers; ++m) programChange(m, program);
         // bank 120 (GM2) and 127 (XG) select percussion, any other bank gives the channel back
         if (p.bank == 120 || p.bank == 127) { p.drum = true; p.bankDrum = true; }
         else if (p.bankDrum) { p.drum = ch == 9; p.bankDrum = false; }
@@ -153,6 +157,7 @@ public:
     void pitchWheel(int ch, int value) {
         if ((unsigned)ch > 15u) return;
         parts[ch].wheel = (std::clamp(value, 0, 16383) - 8192) / 8192.0; updateBend(ch);
+        if (mpeMembers > 0 && ch == 0) for (int m = 1; m <= mpeMembers; ++m) updateBend(m);     // the master channel bends every note
     }
     void channelPressure(int ch, int value) { if ((unsigned)ch <= 15u) parts[ch].pressure = std::clamp(value, 0, 127) / 127.f; }
     // Polyphonic pressure: it opens the vibrato of that one key, as channel pressure does for the whole part.
@@ -174,6 +179,7 @@ public:
         value = std::clamp(value, 0, 127);
         auto& p = parts[ch];
         const float x = value / 127.f;
+        if (mpeMembers > 0 && ch == 0 && mpeShared(cc)) for (int m = 1; m <= mpeMembers; ++m) controller(m, cc, value);
         switch (cc) {
         case 0: p.bank = value; break;
         case 32: p.bankLsb = value; break;
@@ -321,6 +327,24 @@ public:
         return 0;
     }
 
+    // output stage: shelves in dB, drive and compressor 0..1
+    void setMasterFx(float lowDb, float highDb, float drive, float comp) { mfx.set(lowDb, highDb, drive, comp); mfxOn = mfx.active(); }
+    // effect types as in the GS macro lists (reverb 0-7, chorus 0-7, delay 0-7); which: 0 reverb, 1 chorus, 2 delay
+    void setEffectType(int which, int type) {
+        type &= 7;
+        if (which == 0) { fx.reverbType = type; fx.reverbTime = 64; fx.reverbSeconds = -1; }
+        else if (which == 1) { fx.chorusType = type; fx.chorusRate = fx.chorusDepth = fx.chorusDelay = fx.chorusFeedback = -1; }
+        else if (which == 2) { fx.delayType = type; fx.delayTime = fx.delayFeedback = -1; }
+        else return;
+        applyEffects();
+    }
+    int effectType(int which) const { return which == 0 ? fx.reverbType : which == 1 ? fx.chorusType : fx.delayType; }
+    int soundValue(int ch, int cc) const {                 // current value of a sound controller, 0..127
+        const auto& p = parts[(size_t)ch & 15];
+        return cc == 74 ? p.brightness : cc == 73 ? p.attackTime : cc == 72 ? p.releaseTime : cc == 75 ? p.decayTime : p.vibratoDepth;
+    }
+    int mpeZone() const { return mpeMembers; }
+
     float userTone = 0, userAttack = 0, userRelease = 1;   // editing knobs: dB per octave, seconds, factor
     float master = 1;                                    // output volume, 0..1.25
     std::array<std::atomic<float>, 16> meter {};         // recent peak of each part, for the display
@@ -412,6 +436,7 @@ private:
             if (key == 0) p.range = std::min(24, p.dataMsb) + p.dataLsb / 100.0;               // pitch bend sensitivity
             else if (key == 1) p.fine = ((p.dataMsb << 7 | p.dataLsb) - 8192) / 8192.0 * 100;   // fine tuning
             else if (key == 2) p.coarse = p.dataMsb - 64;                                       // coarse tuning
+            else if (key == 6) { if (ch == 0) setMpe(p.dataMsb); return; }                    // MPE configuration: member channels of the lower zone
             else return;
             updateBend(ch);
         } else if (p.mode == 2) {
@@ -441,6 +466,33 @@ private:
             else if (p.nrpnLsb == 0x66) p.releaseTime = std::clamp(64 + (v - 64) * 64 / 50, 0, 127);
         } else if (p.nrpnMsb == 0x18) p.drumPitch[(size_t)p.nrpnLsb] = (float)std::pow(2.0, (v - 64) / 12.0);
         else if (p.nrpnMsb == 0x1a) p.drumLevel[(size_t)p.nrpnLsb] = v / 127.f;
+    }
+
+    // MPE, lower zone: channel 1 is the master, channels 2..n+1 carry one note each with their own bend (+-48), pressure and CC 74.
+    static bool mpeShared(int cc) {
+        switch (cc) { case 0: case 32: case 1: case 5: case 7: case 10: case 11: case 64: case 65: case 66: case 67:
+                      case 71: case 72: case 73: case 75: case 77: case 91: case 93: case 94: return true; default: return false; }
+    }
+    void setMpe(int members) {
+        members = std::clamp(members, 0, 15);
+        for (int m = 1; m <= std::max(members, mpeMembers); ++m) {       // members that leave the zone get the ordinary range back
+            parts[(size_t)m].range = m <= members ? 48 : 2;
+            if (m > members) parts[(size_t)m].wheel = 0;
+        }
+        const int old = mpeMembers;
+        mpeMembers = members;
+        for (int m = 1; m <= std::max(members, old); ++m) {
+            if (m <= members) {                                           // start from what the master channel has
+                programChange(m, parts[0].program);
+                for (int cc : {0, 32, 1, 7, 10, 11, 91, 93, 94}) {
+                    const auto& p0 = parts[0];
+                    const int v = cc == 0 ? p0.bank : cc == 32 ? p0.bankLsb : cc == 1 ? (int)std::lround(p0.mod * 127) : cc == 7 ? volumeOf(0) : cc == 10 ? panOf(0)
+                                : cc == 11 ? (int)std::lround(p0.expression * 127) : cc == 91 ? reverbOf(0) : cc == 93 ? chorusOf(0) : delayOf(0);
+                    controller(m, cc, v);
+                }
+            }
+            updateBend(m);
+        }
     }
 
     void retuneAll() { for (int ch = 0; ch < 16; ++ch) updateBend(ch); }
@@ -570,7 +622,9 @@ private:
         for (auto& v : piano) if (v.active) {
             float a[kChunk] = {}, b[kChunk] = {};
             const auto& p = parts[v.channel];
-            v.retune(p.bendS * v.detune);
+            double slide = 1;
+            if (v.glideTime > 0 && v.glideAge < v.glideTime) { slide = std::pow(v.glide, 1.0 - v.glideAge / v.glideTime); v.glideAge += n / rate; }
+            v.retune(p.bendS * v.detune * slide);
             v.render(a, b, n);
             const int bus = v.voicing;
             if (bus == 2) chorusSend = std::max(chorusSend, p.chorus);
@@ -596,6 +650,7 @@ private:
             reverb.process(rs[k] * reverbGain, l[k], r[k]);
             echo.process(ds[k] * echoGain, l[k], r[k]);
             l[k] *= master * sysGain; r[k] *= master * sysGain;
+            if (mfxOn) mfx.process(l[k], r[k]);
             // peak limiter: loud passages are turned down instead of being distorted
             const float peak = std::max(std::fabs(l[k]), std::fabs(r[k]));
             limit = std::max(peak, limit * release);
@@ -649,7 +704,9 @@ private:
     void updateBend(int ch) {
         auto& p = parts[(size_t)ch];
         const double tuning = p.drum ? 0 : masterFine + p.fine + 100.0 * (masterCoarse + p.coarse);
-        p.bend = std::pow(2.0, p.wheel * p.range / 12.0 + tuning / 1200.0);
+        double semis = p.wheel * p.range;
+        if (mpeMembers > 0 && ch >= 1 && ch <= mpeMembers) semis += parts[0].wheel * parts[0].range;   // master bend adds to each note's own
+        p.bend = std::pow(2.0, semis / 12.0 + tuning / 1200.0);
     }
 
     std::array<PianoVoice, kSlots> piano;
@@ -659,6 +716,8 @@ private:
     std::array<Sympathetic, 2> sympathetic;
     Chorus chorus;
     Echo echo;
+    MasterFx mfx;
+    bool mfxOn = false;
     Reverb reverb, hall;
     Fx fx;
     float reverbGain = 1, chorusGain = 1, echoGain = 1;
@@ -666,6 +725,7 @@ private:
     long long clock = 0;
     std::array<int, 128> nextRound {};
     int noiseRound = 0;
+    int mpeMembers = 0;                  // 0: off
     unsigned tick = 0;
     float limit = 0, release = .9998f;
     double rate = 48000;

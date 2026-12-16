@@ -87,6 +87,62 @@ FmvstEditor::FmvstEditor(FmvstProcessor& p)
     };
     addAndMakeVisible(save);
     addAndMakeVisible(load);
+
+    static const int kSoundCc[5] = {74, 73, 72, 75, 77};
+    const char* soundNames[5] = {"BRI", "ATK", "REL", "DEC", "VIB"};
+    const char* soundTips[5] = {"Brightness (CC 74)", "Attack time (CC 73)", "Release time (CC 72)", "Decay time (CC 75)", "Vibrato depth (CC 77)"};
+    for (size_t i = 0; i < 5; ++i) {
+        sound[i].setSliderStyle(juce::Slider::LinearHorizontal);
+        sound[i].setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
+        sound[i].setRange(0, 127, 1);
+        sound[i].setDoubleClickReturnValue(true, 64);
+        sound[i].setTooltip(soundTips[i]);
+        sound[i].onValueChange = [this, i] {
+            if (sound[i].isMouseButtonDown() || sound[i].hasKeyboardFocus(false))
+                processor.post(FmvstProcessor::kController, lcd.part(), kSoundCc[i], (int)sound[i].getValue());
+        };
+        soundLabels[i].setText(soundNames[i], juce::dontSendNotification);
+        addAndMakeVisible(sound[i]);
+        addAndMakeVisible(soundLabels[i]);
+    }
+    const char* fxNames[3] = {"REVERB", "CHORUS", "DELAY"};
+    const char* fxItems[3][8] = {
+        {"Room 1", "Room 2", "Room 3", "Hall 1", "Hall 2", "Plate", "Delay", "Panning delay"},
+        {"Chorus 1", "Chorus 2", "Chorus 3", "Chorus 4", "Feedback chorus", "Flanger", "Short delay", "Short delay FB"},
+        {"Delay 200 ms", "Delay 350 ms", "Delay 500 ms", "Delay 250/375", "Pan 170/340", "Pan 250/500", "Pan 350/700", "Pan 400/800"}};
+    for (size_t i = 0; i < 3; ++i) {
+        for (int k = 0; k < 8; ++k) fxBox[i].addItem(fxItems[i][k], k + 1);
+        fxBox[i].onChange = [this, i] { if (fxBox[i].getSelectedId() > 0) processor.post(FmvstProcessor::kEffect, 0, (int)i, fxBox[i].getSelectedId() - 1); };
+        fxLabels[i].setText(fxNames[i], juce::dontSendNotification);
+        addAndMakeVisible(fxBox[i]);
+        addAndMakeVisible(fxLabels[i]);
+    }
+    const char* outNames[4] = {"EQ LO", "EQ HI", "DRIVE", "COMP"};
+    for (size_t i = 0; i < 4; ++i) {
+        outBox[i].setSliderStyle(juce::Slider::LinearHorizontal);
+        outBox[i].setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
+        outLinks[i] = std::make_unique<juce::SliderParameterAttachment>(*p.outStage[i], outBox[i]);
+        outBox[i].setDoubleClickReturnValue(true, 0);
+        outLabels[i].setText(outNames[i], juce::dontSendNotification);
+        addAndMakeVisible(outBox[i]);
+        addAndMakeVisible(outLabels[i]);
+    }
+    openSong.onClick = [this] {
+        chooser = std::make_unique<juce::FileChooser>("Open MIDI file", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory), "*.mid;*.midi;*.kar");
+        chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                             [this](const juce::FileChooser& c) {
+                                 auto f = c.getResult();
+                                 if (!f.existsAsFile()) return;
+                                 if (!processor.loadMidiFile(f)) songLabel.setText("Cannot read " + f.getFileName(), juce::dontSendNotification);
+                             });
+    };
+    playSong.onClick = [this] { if (processor.playing.load()) processor.pause(); else processor.play(); };
+    stopSong.onClick = [this] { processor.stopSong(); };
+    loopSong.setClickingTogglesState(true);
+    loopSong.onClick = [this] { processor.loopSong = loopSong.getToggleState(); };
+    songLabel.setText("No MIDI file", juce::dontSendNotification);
+    for (auto* b : {&openSong, &playSong, &stopSong, &loopSong}) addAndMakeVisible(*b);
+    addAndMakeVisible(songLabel);
     const char* names[7] = {"Brightness", "Warmth", "Resonance", "Space", "Tone", "Attack", "Release"};
     for (size_t i = 0; i < 7; ++i) {
         knobs[i].setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
@@ -97,7 +153,7 @@ FmvstEditor::FmvstEditor(FmvstProcessor& p)
         addAndMakeVisible(knobs[i]);
         addAndMakeVisible(labels[i]);
     }
-    setSize(720, 450);
+    setSize(720, 610);
     timerCallback();
     startTimerHz(20);
 }
@@ -146,6 +202,44 @@ void FmvstEditor::resized() {
         mix[i].setBounds(cell.reduced(2, 0));
     }
     area.removeFromTop(4);
+    {   // sound controllers of the part
+        auto row2 = area.removeFromTop(28);
+        row2.removeFromLeft(64);
+        row2.removeFromRight(112);
+        for (size_t i = 0; i < 5; ++i) {
+            auto cell = row2.removeFromLeft(row2.getWidth() / int(5 - i));
+            soundLabels[i].setBounds(cell.removeFromLeft(34));
+            sound[i].setBounds(cell.reduced(2, 0));
+        }
+    }
+    area.removeFromTop(2);
+    {   // effect types
+        auto row3 = area.removeFromTop(28);
+        for (size_t i = 0; i < 3; ++i) {
+            auto cell = row3.removeFromLeft(row3.getWidth() / int(3 - i));
+            fxLabels[i].setBounds(cell.removeFromLeft(58));
+            fxBox[i].setBounds(cell.reduced(2, 1));
+        }
+    }
+    area.removeFromTop(2);
+    {   // output stage
+        auto row4 = area.removeFromTop(28);
+        for (size_t i = 0; i < 4; ++i) {
+            auto cell = row4.removeFromLeft(row4.getWidth() / int(4 - i));
+            outLabels[i].setBounds(cell.removeFromLeft(48));
+            outBox[i].setBounds(cell.reduced(2, 0));
+        }
+    }
+    area.removeFromTop(2);
+    {   // MIDI file player
+        auto row5 = area.removeFromTop(28);
+        openSong.setBounds(row5.removeFromLeft(92)); row5.removeFromLeft(4);
+        playSong.setBounds(row5.removeFromLeft(60)); row5.removeFromLeft(4);
+        stopSong.setBounds(row5.removeFromLeft(60)); row5.removeFromLeft(4);
+        loopSong.setBounds(row5.removeFromLeft(60)); row5.removeFromLeft(8);
+        songLabel.setBounds(row5);
+    }
+    area.removeFromTop(4);
     keyboard.setBounds(area);
 }
 
@@ -184,6 +278,17 @@ void FmvstEditor::stepVariation(int d) {
 }
 
 void FmvstEditor::syncMixer() {
+    {
+        const size_t part = (size_t)lcd.part();
+        for (size_t i = 0; i < 5; ++i)
+            if (!sound[i].isMouseButtonDown()) sound[i].setValue(processor.partSound[part][i], juce::dontSendNotification);
+        for (size_t i = 0; i < 3; ++i) fxBox[i].setSelectedId(processor.fxType[i] + 1, juce::dontSendNotification);
+        playSong.setButtonText(processor.playing.load() ? "PAUSE" : "PLAY");
+        if (processor.hasSong.load()) {
+            const int s = (int)processor.songSeconds.load(), len = (int)processor.songLength.load();
+            songLabel.setText(juce::String::formatted("%s  %d:%02d / %d:%02d", processor.songName().toRawUTF8(), s / 60, s % 60, len / 60, len % 60), juce::dontSendNotification);
+        }
+    }
     const size_t part = (size_t)lcd.part();
     const int values[5] = {processor.partVolume[part], processor.partPan[part], processor.partReverb[part], processor.partChorus[part], processor.partDelay[part]};
     for (size_t i = 0; i < 5; ++i)

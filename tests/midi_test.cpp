@@ -324,6 +324,61 @@ int main() {
         for (int i = 0; i < 2000; ++i) h.update(.0010, .0027);             // normal load: never touches the limit
         CHECK(h.limit() == 256, "governor shed voices at normal load (%d)", h.limit());
     }
+    // piano portamento: the second key starts below its pitch
+    for (int on = 0; on < 2; ++on) {
+        fresh(s);
+        if (on) { s.controller(0, 65, 127); s.controller(0, 5, 70); }
+        s.noteOn(0, 48, 80); render(s, .4); s.noteOff(0, 48); render(s, .1);
+        s.noteOn(0, 60, 80);
+        const double early = pitch(render(s, .1), on ? c4 * .6 : c4), settled = (render(s, 1.5), pitch(render(s, .5), c4));
+        std::printf("piano portamento %d: %.1f Hz at start, %.1f Hz later\n", on, early, settled);
+        if (on) CHECK(early < c4 * .8 && std::fabs(cents(settled, c4)) < 25, "piano portamento %.1f -> %.1f Hz", early, settled);
+        else CHECK(std::fabs(cents(early, c4)) < 40, "piano without portamento starts %.1f cents off", cents(early, c4));
+    }
+    // MPE: RPN 6 turns on a zone; each member channel bends on its own (+-48), the master bends all
+    {
+        fresh(s);
+        s.programChange(0, 73);
+        rpn(s, 0, 0, 6, 8);
+        CHECK(s.mpeZone() == 8, "MPE zone %d", s.mpeZone());
+        CHECK(s.program(3) == 73, "member channel did not take the master program");
+        s.noteOn(1, 60, 80); s.noteOn(2, 60, 80); render(s, .3);
+        s.pitchWheel(1, 8192 + 8192 / 4);                              // +12 semitones on channel 2 only
+        render(s, .3);
+        const double both = pitch(render(s, .6), c4 * 1.3);
+        (void)both;
+        fresh(s); s.programChange(0, 73); rpn(s, 0, 0, 6, 8);
+        s.noteOn(1, 60, 80); s.pitchWheel(1, 8192 + 8192 / 4); render(s, .3);
+        const double up = pitch(render(s, .8), c4 * 2);
+        CHECK(std::fabs(cents(up, c4 * 2)) < 40, "MPE member bend %.1f Hz (want %.1f)", up, c4 * 2);
+        s.pitchWheel(0, 16383); render(s, .3);                          // master +2 semitones on top
+        const double top = pitch(render(s, .8), c4 * 2 * 1.12);
+        CHECK(std::fabs(cents(top, c4 * 2 * 1.1225)) < 40, "MPE master bend %.1f Hz", top);
+        rpn(s, 0, 0, 6, 0);
+        CHECK(s.mpeZone() == 0, "MPE zone stays after off");
+    }
+    // master effects: shelf boosts, drive and compressor keep the output finite and change the level as asked
+    {
+        double flat, boosted, comp, soft;
+        fresh(s); s.noteOn(9, 38, 110); render(s, .02); flat = rms(render(s, .3));
+        fresh(s); s.setMasterFx(0, 12, 0, 0); s.noteOn(9, 38, 110); render(s, .02); boosted = rms(render(s, .3));
+        std::printf("treble shelf: %.5f -> %.5f\n", flat, boosted);
+        CHECK(boosted > flat * 1.3, "high shelf +12 dB changed the level by %.2fx", boosted / flat);
+        fresh(s); s.programChange(0, 73); s.noteOn(0, 36, 120); s.noteOn(0, 48, 120); s.noteOn(0, 60, 120); render(s, .2); soft = rms(render(s, .5));
+        fresh(s); s.setMasterFx(0, 0, 0, 1); s.programChange(0, 73); s.noteOn(0, 36, 120); s.noteOn(0, 48, 120); s.noteOn(0, 60, 120); render(s, .2); comp = rms(render(s, .5));
+        std::printf("compressor: %.5f -> %.5f\n", soft, comp);
+        CHECK(comp > 0 && std::isfinite(comp), "compressor output");
+        fresh(s); s.setMasterFx(-12, -12, 1, 1);
+        s.programChange(0, 0); for (int k = 0; k < 6; ++k) s.noteOn(0, 40 + k * 5, 127);
+        float peak = 0; for (float v : render(s, 1.0)) peak = std::max(peak, std::fabs(v));
+        CHECK(peak < 2.f && peak > 0, "all master effects at once: peak %f", peak);
+        s.setMasterFx(0, 0, 0, 0);
+    }
+    // effect types by the display's setter
+    {
+        fresh(s); s.setEffectType(0, 5); s.setEffectType(1, 6); s.setEffectType(2, 7);
+        CHECK(s.effectType(0) == 5 && s.effectType(1) == 6 && s.effectType(2) == 7, "effect types not stored");
+    }
     // robustness: random and malformed input never produces NaN, crashes, or runaway levels
     {
         fresh(s);

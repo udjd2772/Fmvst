@@ -31,6 +31,16 @@ private:
     std::array<juce::Label, 5> mixLabels;
     juce::Label mixPart;
     juce::TextButton save { "SAVE" }, load { "LOAD" };
+    // sound controllers of the part (CC 74 73 72 75 77), effect types, output stage, MIDI file player
+    std::array<juce::Slider, 5> sound;
+    std::array<juce::Label, 5> soundLabels;
+    std::array<juce::ComboBox, 3> fxBox;
+    std::array<juce::Label, 3> fxLabels;
+    std::array<juce::Slider, 4> outBox;
+    std::array<juce::Label, 4> outLabels;
+    std::array<std::unique_ptr<juce::SliderParameterAttachment>, 4> outLinks;
+    juce::TextButton openSong { "OPEN MIDI" }, playSong { "PLAY" }, stopSong { "STOP" }, loopSong { "LOOP" };
+    juce::Label songLabel;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::MidiKeyboardComponent keyboard;
 };

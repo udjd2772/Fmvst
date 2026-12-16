@@ -10,8 +10,14 @@ FmvstProcessor::FmvstProcessor()
     addParameter(edit[0] = new juce::AudioParameterFloat(juce::ParameterID{"tone", 1}, "Tone", -3.f, 3.f, 0.f));
     addParameter(edit[1] = new juce::AudioParameterFloat(juce::ParameterID{"attack", 1}, "Attack", 0.f, 1.f, 0.f));
     addParameter(edit[2] = new juce::AudioParameterFloat(juce::ParameterID{"release", 1}, "Release", .3f, 3.f, 1.f));
+    addParameter(outStage[0] = new juce::AudioParameterFloat(juce::ParameterID{"eqlow", 1}, "EQ Low", -12.f, 12.f, 0.f));
+    addParameter(outStage[1] = new juce::AudioParameterFloat(juce::ParameterID{"eqhigh", 1}, "EQ High", -12.f, 12.f, 0.f));
+    addParameter(outStage[2] = new juce::AudioParameterFloat(juce::ParameterID{"drive", 1}, "Drive", 0.f, 1.f, 0.f));
+    addParameter(outStage[3] = new juce::AudioParameterFloat(juce::ParameterID{"comp", 1}, "Compressor", 0.f, 1.f, 0.f));
     for (int i = 0; i < 4; ++i)
         addParameter(piano[(size_t)i] = new juce::AudioParameterFloat(juce::ParameterID{ids[i], 1}, names[i], 0.f, 1.f, defaults[i]));
+    fxType[0] = 3; fxType[1] = 1; fxType[2] = 3;
+    for (size_t i = 0; i < 16; ++i) for (size_t k = 0; k < 5; ++k) partSound[i][k] = k == 4 ? 64 : 64;
     for (size_t i = 0; i < 16; ++i) { partVolume[i] = 100; partPan[i] = 64; partDrum[i] = i == 9; }     // what a GM reset gives, until the audio thread reports
 }
 
@@ -44,10 +50,13 @@ void FmvstProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
             synth.controller(ch, 0, a); synth.programChange(ch, synth.program(ch)); note(3, ch, 0, a);
             if (ch == 0) bank = a;
         } else if (kind == kController) { synth.controller(ch, a, b); note(3, ch, a, b); }
+        else if (kind == kEffect) synth.setEffectType(a, b);
     }
     for (int i = 0; i < 16; ++i)
         synth.muted[(size_t)i] = (muteMask.load() >> i & 1) != 0 || (solo.load() >= 0 && solo.load() != i);
     synth.tone = {*piano[0], *piano[1], *piano[2], *piano[3]};
+    synth.setMasterFx(*outStage[0], *outStage[1], *outStage[2], *outStage[3]);
+    feedSong(midi, total);
     keys.processNextMidiBuffer(midi, 0, total, true);   // merge the on-screen keyboard
     auto* l = buffer.getWritePointer(0);
     auto* r = buffer.getWritePointer(1);
@@ -63,12 +72,14 @@ void FmvstProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
         level[(size_t)i] = synth.meter[(size_t)i].load();
         partProgram[(size_t)i] = synth.program(i); partBank[(size_t)i] = synth.bankOf(i); partDrum[(size_t)i] = synth.isDrum(i);
         partVolume[(size_t)i] = synth.volumeOf(i); partPan[(size_t)i] = synth.panOf(i);
+        { static const int ccs[5] = {74, 73, 72, 75, 77}; for (size_t k = 0; k < 5; ++k) partSound[(size_t)i][k] = synth.soundValue(i, ccs[k]); }
         partReverb[(size_t)i] = synth.reverbOf(i); partChorus[(size_t)i] = synth.chorusOf(i); partDelay[(size_t)i] = synth.delayOf(i);
     }
     // safety valve: when rendering keeps coming close to the deadline, fewer voices are allowed until there is room again
     const double busy = juce::Time::highResolutionTicksToSeconds(juce::Time::getHighResolutionTicks() - started);
     synth.polyLimit = governor.update(busy, total / sampleRate);
     cpuLoad = (float)governor.loadNow(); voiceCap = governor.limit();
+    for (int k = 0; k < 3; ++k) fxType[(size_t)k] = synth.effectType(k);
     voices = synth.activeVoices();
     float peak = 0;
     for (int c = 0; c < 2; ++c) peak = std::max(peak, buffer.getMagnitude(c, 0, total));
@@ -114,23 +125,70 @@ const juce::String FmvstProcessor::getProgramName(int index) {
     return index >= 0 && index < 128 ? fmvst::gmPatch(index).name : "";
 }
 
+bool FmvstProcessor::loadMidiFile(const juce::File& file) {
+    juce::FileInputStream in(file);
+    juce::MidiFile mf;
+    if (!in.openedOk() || !mf.readFrom(in)) return false;
+    mf.convertTimestampTicksToSeconds();
+    juce::MidiMessageSequence all;
+    for (int i = 0; i < mf.getNumTracks(); ++i) all.addSequence(*mf.getTrack(i), 0.0);
+    all.sort();
+    if (all.getNumEvents() == 0) return false;
+    playing = false;
+    {
+        const juce::SpinLock::ScopedLockType lock(songLock);
+        song = all; playPos = 0; seek = true; panic = true;
+    }
+    { const juce::ScopedLock l(nameLock); name = file.getFileNameWithoutExtension(); }
+    songLength = all.getEndTime(); songSeconds = 0; hasSong = true;
+    return true;
+}
+
+// Adds the events of the song that fall inside this block, at their sample positions.
+void FmvstProcessor::feedSong(juce::MidiBuffer& midi, int total) {
+    if (panic.exchange(false))
+        for (int ch = 1; ch <= 16; ++ch) { midi.addEvent(juce::MidiMessage::controllerEvent(ch, 64, 0), 0); midi.addEvent(juce::MidiMessage::allNotesOff(ch), 0); }
+    if (!playing.load()) return;
+    const juce::SpinLock::ScopedTryLockType lock(songLock);
+    if (!lock.isLocked()) return;
+    const double t0 = (double)playPos.load() / sampleRate, t1 = t0 + total / sampleRate;
+    if (seek.exchange(false)) nextEvent = song.getNextIndexAtTime(t0);
+    const int count = song.getNumEvents();
+    for (; nextEvent < count && song.getEventTime(nextEvent) < t1; ++nextEvent) {
+        const auto& m = song.getEventPointer(nextEvent)->message;
+        if (m.isMetaEvent()) continue;
+        midi.addEvent(m, juce::jlimit(0, total - 1, (int)((song.getEventTime(nextEvent) - t0) * sampleRate)));
+    }
+    playPos = playPos.load() + total;
+    songSeconds = t1;
+    if (nextEvent >= count && t1 > song.getEndTime() + .5) {        // the end: wait for the tails, then stop or start again
+        panic = true;
+        playPos = 0; seek = true; songSeconds = 0;
+        if (loopSong.load()) resetRequested = true; else playing = false;
+    }
+}
+
 // State: the original fields first (older versions read only those), then a marker and all 16 parts.
-static constexpr int kStateMarker = 0x464d5633;     // "FMV3"
+// FMV3: per part 8 ints. FMV4: per part 13 ints (adds the five sound controllers), then effect types and the output stage.
+static constexpr int kStateV3 = 0x464d5633, kStateV4 = 0x464d5634;
 
 void FmvstProcessor::getStateInformation(juce::MemoryBlock& data) {
-    juce::MemoryOutputStream out(data, false);
-    out.writeInt(current);
-    for (auto* p : piano) out.writeFloat(*p);
-    out.writeInt(bank);
-    out.writeFloat(*volume);
-    for (auto* p : edit) out.writeFloat(*p);
-    out.writeInt(kStateMarker);
-    out.writeInt((int)muteMask.load());
+    juce::MemoryOutputStream stream(data, false);
+    stream.writeInt(current);
+    for (auto* p : piano) stream.writeFloat(*p);
+    stream.writeInt(bank);
+    stream.writeFloat(*volume);
+    for (auto* p : edit) stream.writeFloat(*p);
+    stream.writeInt(kStateV4);
+    stream.writeInt((int)muteMask.load());
     for (size_t i = 0; i < 16; ++i) {
-        out.writeInt(partProgram[i]); out.writeInt(partBank[i]); out.writeInt(partDrum[i] ? 1 : 0);
-        out.writeInt(partVolume[i]); out.writeInt(partPan[i]);
-        out.writeInt(partReverb[i]); out.writeInt(partChorus[i]); out.writeInt(partDelay[i]);
+        stream.writeInt(partProgram[i]); stream.writeInt(partBank[i]); stream.writeInt(partDrum[i] ? 1 : 0);
+        stream.writeInt(partVolume[i]); stream.writeInt(partPan[i]);
+        stream.writeInt(partReverb[i]); stream.writeInt(partChorus[i]); stream.writeInt(partDelay[i]);
+        for (size_t k = 0; k < 5; ++k) stream.writeInt(partSound[i][k]);
     }
+    for (size_t k = 0; k < 3; ++k) stream.writeInt(fxType[k]);
+    for (auto* p : outStage) stream.writeFloat(*p);
 }
 
 void FmvstProcessor::setStateInformation(const void* data, int size) {
@@ -141,7 +199,11 @@ void FmvstProcessor::setStateInformation(const void* data, int size) {
     if (in.getNumBytesRemaining() >= 4) setBank(in.readInt());
     if (in.getNumBytesRemaining() >= 4) *volume = in.readFloat();
     for (auto* p : edit) if (in.getNumBytesRemaining() >= 4) *p = in.readFloat();
-    if (in.getNumBytesRemaining() < 8 + 16 * 32 || in.readInt() != kStateMarker) return;      // an older state: part 1 only
+    if (in.getNumBytesRemaining() < 8) return;                                                    // an older state: part 1 only
+    const int marker = in.readInt();
+    const bool v4 = marker == kStateV4;
+    const int perPart = v4 ? 13 : 8;
+    if ((marker != kStateV3 && !v4) || in.getNumBytesRemaining() < 4 + 16 * perPart * 4) return;
     muteMask = (uint32_t)in.readInt();
     for (int ch = 0; ch < 16; ++ch) {
         const int program = in.readInt(), b = in.readInt(), drum = in.readInt();
@@ -150,6 +212,14 @@ void FmvstProcessor::setStateInformation(const void* data, int size) {
         if (!drum) post(kBank, ch, juce::jlimit(0, 127, b));
         post(kProgram, ch, juce::jlimit(0, 127, program));
         for (int k = 0; k < 5; ++k) post(kController, ch, ccs[k], juce::jlimit(0, 127, vals[k]));
+        if (v4) {
+            static const int sound[5] = {74, 73, 72, 75, 77};
+            for (int k = 0; k < 5; ++k) post(kController, ch, sound[k], juce::jlimit(0, 127, in.readInt()));
+        }
+    }
+    if (v4 && in.getNumBytesRemaining() >= 3 * 4 + 4 * 4) {
+        for (int k = 0; k < 3; ++k) post(kEffect, 0, k, juce::jlimit(0, 7, in.readInt()));
+        for (auto* p : outStage) *p = in.readFloat();
     }
 }
 
