@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.15)
+project(piano_synth CXX)
+set(CMAKE_CXX_STANDARD 17)
+add_executable(piano_demo demo.cpp)
+target_include_directories(piano_demo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
