@@ -10,6 +10,7 @@ FmvstProcessor::FmvstProcessor()
     addParameter(edit[0] = new juce::AudioParameterFloat(juce::ParameterID{"tone", 1}, "Tone", -3.f, 3.f, 0.f));
     addParameter(edit[1] = new juce::AudioParameterFloat(juce::ParameterID{"attack", 1}, "Attack", 0.f, 1.f, 0.f));
     addParameter(edit[2] = new juce::AudioParameterFloat(juce::ParameterID{"release", 1}, "Release", .3f, 3.f, 1.f));
+    addParameter(noise = new juce::AudioParameterFloat(juce::ParameterID{"noise", 1}, "Noise", 0.f, 1.f, 1.f));
     addParameter(outStage[0] = new juce::AudioParameterFloat(juce::ParameterID{"eqlow", 1}, "EQ Low", -12.f, 12.f, 0.f));
     addParameter(outStage[1] = new juce::AudioParameterFloat(juce::ParameterID{"eqhigh", 1}, "EQ High", -12.f, 12.f, 0.f));
     addParameter(outStage[2] = new juce::AudioParameterFloat(juce::ParameterID{"drive", 1}, "Drive", 0.f, 1.f, 0.f));
@@ -37,6 +38,7 @@ void FmvstProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
         note(5, 0, 0, 0);
     }
     synth.master = *volume;
+    synth.userNoise = *noise;
     synth.userTone = *edit[0]; synth.userAttack = *edit[1]; synth.userRelease = *edit[2];
     if (pending.exchange(false)) { synth.controller(0, 0, bank); synth.programChange(0, current); }
     if (cmdHead.load() - cmdTail > kCmds) cmdTail = cmdHead.load() - kCmds;     // the display ran ahead of the audio thread: keep the newest
@@ -192,6 +194,7 @@ void FmvstProcessor::getStateInformation(juce::MemoryBlock& data) {
     }
     for (size_t k = 0; k < 3; ++k) stream.writeInt(fxType[k]);
     for (auto* p : outStage) stream.writeFloat(*p);
+    stream.writeFloat(*noise);
 }
 
 void FmvstProcessor::setStateInformation(const void* data, int size) {
@@ -224,6 +227,7 @@ void FmvstProcessor::setStateInformation(const void* data, int size) {
     if (v4 && in.getNumBytesRemaining() >= 3 * 4 + 4 * 4) {
         for (int k = 0; k < 3; ++k) post(kEffect, 0, k, juce::jlimit(0, 7, in.readInt()));
         for (auto* p : outStage) *p = in.readFloat();
+        if (in.getNumBytesRemaining() >= 4) *noise = in.readFloat();
     }
 }
 

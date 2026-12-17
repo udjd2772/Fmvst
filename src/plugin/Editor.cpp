@@ -139,12 +139,13 @@ FmvstEditor::FmvstEditor(FmvstProcessor& p)
         peqTitle.setColour(juce::Label::textColourId, juce::Colour(0xffff9d1e));
         addAndMakeVisible(peqTitle);
     }
-    const char* outNames[4] = {"EQ LO", "EQ HI", "DRIVE", "COMP"};
-    for (size_t i = 0; i < 4; ++i) {
+    const char* outNames[5] = {"EQ LO", "EQ HI", "DRIVE", "COMP", "NOISE"};
+    for (size_t i = 0; i < 5; ++i) {
         outBox[i].setSliderStyle(juce::Slider::LinearHorizontal);
         outBox[i].setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
-        outLinks[i] = std::make_unique<juce::SliderParameterAttachment>(*p.outStage[i], outBox[i]);
-        outBox[i].setDoubleClickReturnValue(true, 0);
+        outLinks[i] = std::make_unique<juce::SliderParameterAttachment>(i < 4 ? *p.outStage[i] : *p.noise, outBox[i]);
+        outBox[i].setDoubleClickReturnValue(true, i == 4 ? 1 : 0);
+        if (i == 4) outBox[i].setTooltip("Noise of pitched sounds: 1 as analysed from the recordings, 0 none (drums keep theirs)");
         outLabels[i].setText(outNames[i], juce::dontSendNotification);
         addAndMakeVisible(outBox[i]);
         addAndMakeVisible(outLabels[i]);
@@ -246,8 +247,8 @@ void FmvstEditor::resized() {
     area.removeFromTop(2);
     {   // output stage
         auto row4 = area.removeFromTop(28);
-        for (size_t i = 0; i < 4; ++i) {
-            auto cell = row4.removeFromLeft(row4.getWidth() / int(4 - i));
+        for (size_t i = 0; i < 5; ++i) {
+            auto cell = row4.removeFromLeft(row4.getWidth() / int(5 - i));
             outLabels[i].setBounds(cell.removeFromLeft(48));
             outBox[i].setBounds(cell.reduced(2, 0));
         }

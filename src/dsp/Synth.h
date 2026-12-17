@@ -357,6 +357,7 @@ public:
     }
     int mpeZone() const { return mpeMembers; }
 
+    float userNoise = 1;                                    // NOISE knob: 0 removes the analysed noise of pitched sounds, 1 keeps it
     float userTone = 0, userAttack = 0, userRelease = 1;   // editing knobs: dB per octave, seconds, factor
     float master = 1;                                    // output volume, 0..1.25
     std::array<std::atomic<float>, 16> meter {};         // recent peak of each part, for the display
@@ -547,6 +548,7 @@ private:
 
     void startVoice(int ch, int note, int velocity, int program, Variation variation, bool articulation = false) {
         // the editing knobs of the display apply to every sound but the pianos
+        if (program == 52 || program == 53 || program == 54 || program == 91) variation.hfNoise = .5f;   // choir aahs, voice oohs, synth voice, choir pad
         variation.tilt += userTone; variation.attack = std::max(variation.attack, userAttack); variation.release *= userRelease;
         if (const Design* design = designFor(program)) {
             makeRoom();
@@ -628,6 +630,7 @@ private:
             float a[kChunk] = {}, b[kChunk] = {};
             const auto& p = parts[v.channel];
             const float key = v.note >= 0 ? p.poly[(size_t)v.note & 127] : 0.f;
+            v.noiseTrim = p.drum ? 1.f : userNoise;
             v.render(a, b, n, p.bendS, std::min(1.f, p.mod + p.pressure * .7f + key * .7f) * std::min(2.f, p.vibratoDepth / 64.f));
             const float g = p.volS * p.volS * p.expS * p.expS;
             const float gl = g * std::min(1.f, 2 - 2 * p.panS), gr = g * std::min(1.f, 2 * p.panS);

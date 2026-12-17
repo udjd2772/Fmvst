@@ -57,9 +57,9 @@ private:
     std::array<juce::Slider, 2> peq;                      // equaliser of the part on the display (CC 102 / 103)
     std::array<juce::Label, 2> peqLabels;
     juce::Label peqTitle;
-    std::array<juce::Slider, 4> outBox;
-    std::array<juce::Label, 4> outLabels;
-    std::array<std::unique_ptr<juce::SliderParameterAttachment>, 4> outLinks;
+    std::array<juce::Slider, 5> outBox;
+    std::array<juce::Label, 5> outLabels;
+    std::array<std::unique_ptr<juce::SliderParameterAttachment>, 5> outLinks;
     juce::TextButton openSong { "OPEN MIDI" }, playSong { "PLAY" }, stopSong { "STOP" }, loopSong { "LOOP" };
     juce::Label songLabel;
     std::unique_ptr<juce::FileChooser> chooser;

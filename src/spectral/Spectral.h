@@ -45,6 +45,7 @@ struct Variation {
     float skip = 0;           // seconds of the onset left out: a note joined to the one before it
     float glide = 1;          // portamento: the note starts at this frequency factor and slides to its own pitch
     float glideTime = 0;      // seconds the slide takes
+    float hfNoise = 1;        // factor on the noise bands above about 3 kHz (voices: the analysis leaves too much hiss there)
     float metal = 0;          // cymbals and hats: share of the upper noise power that is turned into ringing modes (0 = none)
 };
 
@@ -159,6 +160,7 @@ public:
             for (int f = 0; f < kFrames; ++f) if (main->noise[bnd * kFrames + f] > 70) { top = bnd + 1; break; }
         bandGroups = (top + 3) / 4;
         for (int i = 0; i < kBands; ++i) { z1[i] = z2[i] = bandAmp[i] = 0; noiseKeep[i] = 1; }
+        if (var.hfNoise < 1) for (int i = kHfBand; i < kBands; ++i) noiseKeep[i] = var.hfNoise;
         modes = 0; modeGroups = 0; modeShare = 0;
         if (p.drum && var.metal > 0 && top > kFirstModeBand) {
             const double ratio = std::pow((double)kBandHigh / kBandLow, 1.0 / (kBands - 1));
@@ -571,7 +573,7 @@ private:
         float bstep[kBands] = {};
         bool heard[kBands / 4] = {};
         for (int i = 0; i < bandGroups * 4; ++i) {
-            const float target = value(&Source::noise, i, f, x) * g * norm[i] * noiseKeep[i];
+            const float target = value(&Source::noise, i, f, x) * g * norm[i] * noiseKeep[i] * noiseTrim;
             bstep[i] = (target - bandAmp[i]) / n;
             loud += target / norm[i];
             if (target > kInaudible || bandAmp[i] > kInaudible) heard[i / 4] = true;
@@ -604,8 +606,12 @@ private:
     float gain = 1, mix = 0, releaseGain = 1, fade = 1, fadeStep = 0, x1 = 0, x2 = 0;
     int count = 0, groups = 0, bandGroups = 0;
     // Cymbals: a smooth noise band is a hiss. Part of the upper bands is played as many ringing modes at fixed frequencies instead.
+    static constexpr int kHfBand = 13;   // 45 Hz * 1.36^13 = 2.5 kHz
     static constexpr int kModes = 136, kModesPerBand = 12, kFirstModeBand = 9;
     int modes = 0, modeGroups = 0;
+public:
+    float noiseTrim = 1;                 // the NOISE knob: scale of the analysed noise (set by the synth for every block)
+private:
     float modeShare = 0, noiseKeep[kBands];
     float mre[kModes], mim[kModes], mamp[kModes], mfreq[kModes], mflut[kModes], mrate[kModes], mpan[kModes], mgain[kModes];
     uint8_t mband[kModes];

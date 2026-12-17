@@ -35,6 +35,7 @@ public:
     std::array<juce::AudioParameterFloat*, 4> piano {};   // brightness, warmth, resonance, space
     juce::AudioParameterFloat* volume = nullptr;          // master volume
     std::array<juce::AudioParameterFloat*, 3> edit {};    // tone, attack, release for every sound but the pianos
+    juce::AudioParameterFloat* noise = nullptr;           // how much of the analysed noise pitched sounds keep
     std::array<juce::AudioParameterFloat*, 4> outStage {};     // output stage: low shelf, high shelf (dB), drive, compressor
 
     void requestReset() { resetRequested = true; }

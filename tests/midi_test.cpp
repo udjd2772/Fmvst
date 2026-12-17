@@ -403,6 +403,21 @@ int main() {
         std::printf("pedal thump %.6f (flute part %.6f)\n", thump, none);
         CHECK(thump > 2e-4 && thump < .03 && none < 1e-6, "pedal sound %.6f / %.6f", thump, none);
     }
+    // NOISE knob: pitched sounds lose their analysed noise, the tone itself stays
+    {
+        double hiss[2], tone[2];
+        for (int off = 0; off < 2; ++off) {
+            fresh(s); s.userNoise = off ? 0.f : 1.f; s.programChange(0, 52); s.noteOn(0, 60, 90);
+            const auto x = render(s, 1.0);
+            std::vector<float> seg(x.begin() + 24000, x.end());
+            double a = 0, b = 0;                                         // crude split: first difference isolates the highs
+            for (size_t i = 1; i < seg.size(); ++i) { const double d = seg[i] - seg[i - 1]; a += d * d; b += (double)seg[i] * seg[i]; }
+            hiss[off] = a; tone[off] = b;
+        }
+        std::printf("NOISE 1 -> 0 on the choir: highs %.4f -> %.4f, level %.4f -> %.4f\n", hiss[0], hiss[1], tone[0], tone[1]);
+        CHECK(hiss[1] < hiss[0] * .9 && tone[1] > tone[0] * .6, "NOISE knob: highs %.4f -> %.4f, level %.4f -> %.4f", hiss[0], hiss[1], tone[0], tone[1]);
+        s.userNoise = 1.f;
+    }
     // robustness: random and malformed input never produces NaN, crashes, or runaway levels
     {
         fresh(s);
