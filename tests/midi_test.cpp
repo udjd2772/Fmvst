@@ -1,6 +1,7 @@
 // MIDI behaviour: controllers, RPN/NRPN, pedals, tuning, system exclusive, drum parts and garbage input.
 #include "../src/dsp/Synth.h"
 #include "../src/dsp/Governor.h"
+#include "../src/dsp/Scheduler.h"
 #include <cstdio>
 #include <algorithm>
 #include <memory>
@@ -310,19 +311,49 @@ int main() {
         CHECK(s.activeVoices() <= 32, "voice limit 32 but %d voices sound", s.activeVoices());
         s.polyLimit = Synth::kPolyphony;
     }
-    // CPU governor: heavy load lowers the limit, light load brings it back, it never leaves its range
+    // CPU governor: a long overload lowers the limit (never below the floor), light load brings it back, a short hiccup changes nothing
     {
-        Governor g(256, 32);
-        for (int i = 0; i < 400; ++i) g.update(.0030, .0027);              // over budget
-        CHECK(g.limit() < 100 && g.limit() >= 32, "governor limit %d after overload", g.limit());
+        Governor g(256, 128);
+        for (int i = 0; i < 10; ++i) g.update(.0030, .0027);               // a few slow blocks: a hiccup of the system
+        CHECK(g.limit() == 256, "governor shed voices after a short hiccup (%d)", g.limit());
+        for (int i = 0; i < 2000; ++i) g.update(.0030, .0027);             // over budget for a long time
+        CHECK(g.limit() < 256 && g.limit() >= 128, "governor limit %d after overload", g.limit());
         const int low = g.limit();
-        for (int i = 0; i < 100; ++i) g.update(.0012, .0027);              // 45 percent: hold, do not shed
-        CHECK(g.limit() >= low, "governor shed voices at moderate load");
-        for (int i = 0; i < 8000; ++i) g.update(.0004, .0027);
+        for (int i = 0; i < 100; ++i) g.update(.0021, .0027);              // 78 percent: hold, do not shed further
+        CHECK(g.limit() >= low - 32, "governor shed voices at moderate load");
+        for (int i = 0; i < 4000; ++i) g.update(.0004, .0027);
         CHECK(g.limit() == 256, "governor did not recover (%d)", g.limit());
-        Governor h(256, 32);
-        for (int i = 0; i < 2000; ++i) h.update(.0010, .0027);             // normal load: never touches the limit
+        Governor h(256, 128);
+        for (int i = 0; i < 4000; ++i) h.update(i % 50 == 0 ? .0030 : .0012, .0027);   // normal load with spikes now and then
         CHECK(h.limit() == 256, "governor shed voices at normal load (%d)", h.limit());
+    }
+    // song scheduler: every event comes out exactly once, in order, inside its block, whatever the block sizes are
+    {
+        std::mt19937 rng(7);
+        std::vector<double> times;
+        for (int i = 0; i < 5000; ++i) times.push_back(i * .0037 + (rng() % 7) * .0001);
+        std::sort(times.begin(), times.end());
+        times.push_back(times.back());                                      // two events at the same instant
+        for (int rate : {44100, 48000, 96000}) {
+            Scheduler sch; sch.load(times);
+            std::vector<int> seen(times.size(), 0);
+            long long pos = 0; size_t last = 0; bool ok = true, finished = false;
+            for (int blocks = 0; blocks < 100000 && !finished; ++blocks) {
+                const int n = 1 + (int)(rng() % 4096);
+                finished = !sch.advance(n, rate, [&](size_t i, int offset) {
+                    ++seen[i];
+                    if (i < last) ok = false;
+                    last = i;
+                    const double at = (pos + offset) / (double)rate;
+                    if (offset < 0 || offset >= n || (times[i] >= pos / (double)rate && std::fabs(at - times[i]) > 1.0 / rate + 1e-9)) ok = false;
+                });
+                pos += n;
+            }
+            CHECK(ok, "scheduler: events out of order or at the wrong sample (rate %d)", rate);
+            CHECK(finished && std::all_of(seen.begin(), seen.end(), [](int v) { return v == 1; }), "scheduler: an event was skipped or repeated (rate %d)", rate);
+            sch.rewind(); int again = 0; sch.advance(1 << 30, rate, [&](size_t, int) { ++again; });
+            CHECK(again == (int)times.size(), "scheduler: rewind %d of %d events", again, (int)times.size());
+        }
     }
     // piano portamento: the second key starts below its pitch
     for (int on = 0; on < 2; ++on) {

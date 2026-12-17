@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "../dsp/Synth.h"
 #include "../dsp/Governor.h"
+#include "../dsp/Scheduler.h"
 #include "../bank/Variations.h"
 
 class FmvstProcessor : public juce::AudioProcessor {
@@ -75,20 +76,20 @@ private:
 public:
     // MIDI file player: the file is played through the same path as live input.
     bool loadMidiFile(const juce::File& file);
-    void play() { if (!hasSong.load()) return; if (playPos.load() <= 0) resetRequested = true; playing = true; }
+    void play() { if (!hasSong.load()) return; if (atStart.load()) resetRequested = true; playing = true; }
     void pause() { playing = false; panic = true; }
-    void stopSong() { playing = false; playPos = 0; seek = true; panic = true; }
+    void stopSong() { playing = false; rewindRequested = true; panic = true; }
     std::atomic<bool> playing { false }, loopSong { false }, hasSong { false };
     std::atomic<double> songSeconds { 0 }, songLength { 0 };
     juce::String songName() const { const juce::ScopedLock l(nameLock); return name; }
 private:
-    juce::MidiMessageSequence song;
+    std::vector<juce::MidiMessage> songMessages;      // in the same order as the times of the scheduler
+    fmvst::Scheduler scheduler;
+    std::atomic<bool> atStart { true }, rewindRequested { false };
     juce::SpinLock songLock;
     mutable juce::CriticalSection nameLock;
     juce::String name;
-    std::atomic<long long> playPos { 0 };
-    std::atomic<bool> seek { false }, panic { false };
-    int nextEvent = 0;
+    std::atomic<bool> panic { false };
     static constexpr int kCmds = 512;
     std::array<std::atomic<uint32_t>, kCmds> cmds {};
     std::atomic<int> cmdHead { 0 };

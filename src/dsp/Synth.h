@@ -549,6 +549,10 @@ private:
     void startVoice(int ch, int note, int velocity, int program, Variation variation, bool articulation = false) {
         // the editing knobs of the display apply to every sound but the pianos
         if (program == 52 || program == 53 || program == 54 || program == 91) variation.hfNoise = .5f;   // choir aahs, voice oohs, synth voice, choir pad
+        if (program == 45) {                                                                         // pizzicato: the analysis rings too long and clicks too long
+            variation.onsetNoise = .22f;
+            variation.decay *= 1.f + std::clamp((note - 58) / 12.f, 0.f, 1.f);                       // the violin range dies away twice as fast
+        }
         variation.tilt += userTone; variation.attack = std::max(variation.attack, userAttack); variation.release *= userRelease;
         if (const Design* design = designFor(program)) {
             makeRoom();

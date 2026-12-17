@@ -46,6 +46,7 @@ struct Variation {
     float glide = 1;          // portamento: the note starts at this frequency factor and slides to its own pitch
     float glideTime = 0;      // seconds the slide takes
     float hfNoise = 1;        // factor on the noise bands above about 3 kHz (voices: the analysis leaves too much hiss there)
+    float onsetNoise = 1;     // noise level at the very start of the note, rising to 1 within 0.15 s (plucked sounds: the analysis smears the click)
     float metal = 0;          // cymbals and hats: share of the upper noise power that is turned into ringing modes (0 = none)
 };
 
@@ -569,11 +570,13 @@ private:
     }
 
     void addNoise(float (&acc)[2][32][4], int n, int f, float x, float g, float& loud) {
+        const float u = std::clamp((float)(t / .15), 0.f, 1.f);
+        const float onsetGain = var.onsetNoise + (1.f - var.onsetNoise) * u * u * (3.f - 2.f * u);
         if (bandGroups <= 0) return;
         float bstep[kBands] = {};
         bool heard[kBands / 4] = {};
         for (int i = 0; i < bandGroups * 4; ++i) {
-            const float target = value(&Source::noise, i, f, x) * g * norm[i] * noiseKeep[i] * noiseTrim;
+            const float target = value(&Source::noise, i, f, x) * g * norm[i] * noiseKeep[i] * noiseTrim * onsetGain;
             bstep[i] = (target - bandAmp[i]) / n;
             loud += target / norm[i];
             if (target > kInaudible || bandAmp[i] > kInaudible) heard[i / 4] = true;

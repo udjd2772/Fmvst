@@ -137,14 +137,23 @@ bool FmvstProcessor::loadMidiFile(const juce::File& file) {
     juce::MidiMessageSequence all;
     for (int i = 0; i < mf.getNumTracks(); ++i) all.addSequence(*mf.getTrack(i), 0.0);
     all.sort();
-    if (all.getNumEvents() == 0) return false;
+    std::vector<juce::MidiMessage> messages;
+    std::vector<double> times;
+    for (int i = 0; i < all.getNumEvents(); ++i) {
+        const auto& m = all.getEventPointer(i)->message;
+        if (m.isMetaEvent()) continue;
+        messages.push_back(m); times.push_back(all.getEventTime(i));
+    }
+    if (messages.empty()) return false;
     playing = false;
     {
         const juce::SpinLock::ScopedLockType lock(songLock);
-        song = all; playPos = 0; seek = true; panic = true;
+        songMessages = std::move(messages);
+        scheduler.load(std::move(times));
+        atStart = true; panic = true;
     }
     { const juce::ScopedLock l(nameLock); name = file.getFileNameWithoutExtension(); }
-    songLength = all.getEndTime(); songSeconds = 0; hasSong = true;
+    songLength = scheduler.length(); songSeconds = 0; hasSong = true;
     return true;
 }
 
@@ -152,22 +161,15 @@ bool FmvstProcessor::loadMidiFile(const juce::File& file) {
 void FmvstProcessor::feedSong(juce::MidiBuffer& midi, int total) {
     if (panic.exchange(false))
         for (int ch = 1; ch <= 16; ++ch) { midi.addEvent(juce::MidiMessage::controllerEvent(ch, 64, 0), 0); midi.addEvent(juce::MidiMessage::allNotesOff(ch), 0); }
-    if (!playing.load()) return;
     const juce::SpinLock::ScopedTryLockType lock(songLock);
     if (!lock.isLocked()) return;
-    const double t0 = (double)playPos.load() / sampleRate, t1 = t0 + total / sampleRate;
-    if (seek.exchange(false)) nextEvent = song.getNextIndexAtTime(t0);
-    const int count = song.getNumEvents();
-    for (; nextEvent < count && song.getEventTime(nextEvent) < t1; ++nextEvent) {
-        const auto& m = song.getEventPointer(nextEvent)->message;
-        if (m.isMetaEvent()) continue;
-        midi.addEvent(m, juce::jlimit(0, total - 1, (int)((song.getEventTime(nextEvent) - t0) * sampleRate)));
-    }
-    playPos = playPos.load() + total;
-    songSeconds = t1;
-    if (nextEvent >= count && t1 > song.getEndTime() + .5) {        // the end: wait for the tails, then stop or start again
-        panic = true;
-        playPos = 0; seek = true; songSeconds = 0;
+    if (rewindRequested.exchange(false)) { scheduler.rewind(); atStart = true; songSeconds = 0; }
+    if (!playing.load()) return;
+    atStart = false;
+    const bool more = scheduler.advance(total, sampleRate, [&](size_t index, int offset) { midi.addEvent(songMessages[index], offset); });
+    songSeconds = scheduler.seconds(sampleRate);
+    if (!more) {                                                    // the end: let the tails ring out, then stop or start again
+        panic = true; scheduler.rewind(); atStart = true; songSeconds = 0;
         if (loopSong.load()) resetRequested = true; else playing = false;
     }
 }

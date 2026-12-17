@@ -5,20 +5,19 @@
 namespace fmvst {
 class Governor {
 public:
-    explicit Governor(int maximum = 256, int minimum = 32) : top(maximum), bottom(minimum), cap(maximum) {}
+    explicit Governor(int maximum = 256, int minimum = 128) : top(maximum), bottom(minimum), cap(maximum) {}
     // busy and block in seconds (time spent rendering, length of the block). Returns the limit to use for the next block.
     int update(double busy, double block) {
         if (block <= 0) return cap;
         const double now = busy / block;
         load += (now - load) * .15;                              // smoothed load, 0..1 = share of the real-time budget
-        if (now > .92) { over += 4; }                            // a single block that nearly missed its deadline counts a lot
-        else if (load > .78) ++over;
-        else over = std::max(0, over - 1);
-        if (load < .5) ++calm; else calm = 0;
-        if (over >= 8) {                                         // sustained pressure: shed a quarter of the voices
-            cap = std::max(bottom, cap * 3 / 4); over = 0; calm = 0;
-        } else if (calm >= 400 && cap < top) {                   // plenty of room for a while: win some back
-            cap = std::min(top, cap + 16); calm = 0;
+        // Only a long run of blocks that are close to the deadline counts: one hiccup of the system must never cost notes.
+        if (load > .9) ++over; else over = std::max(0, over - 2);
+        if (load < .7) ++calm; else calm = 0;
+        if (over >= 60) {                                        // sustained pressure: shed an eighth of the voices, never below the floor
+            cap = std::max(bottom, cap * 7 / 8); over = 0; calm = 0;
+        } else if (calm >= 100 && cap < top) {                   // room again: win them back quickly
+            cap = std::min(top, cap + 32); calm = 0;
         }
         return cap;
     }
