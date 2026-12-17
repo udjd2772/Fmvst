@@ -52,4 +52,11 @@ if(FMVST_BUILD_PLUGIN)
   target_compile_definitions(Fmvst PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
   target_link_libraries(Fmvst PRIVATE fmvst_bank juce::juce_audio_utils
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+  # the real processor, headless: plays a generated MIDI file the way a host does
+  juce_add_console_app(player_test PRODUCT_NAME "player_test")
+  target_sources(player_test PRIVATE tests/player_test.cpp src/plugin/Processor.cpp src/plugin/Editor.cpp)
+  target_compile_definitions(player_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1)
+  target_link_libraries(player_test PRIVATE fmvst_bank juce::juce_audio_utils juce::juce_recommended_config_flags)
+  add_test(NAME player_test COMMAND player_test)
 endif()

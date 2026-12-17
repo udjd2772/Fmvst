@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cmake -B build
-      - run: cmake --build build --config Release --parallel --target Fmvst_VST3 Fmvst_Standalone render_test midi_test
+      - run: cmake --build build --config Release --parallel --target Fmvst_VST3 Fmvst_Standalone render_test midi_test player_test
       - run: ctest --test-dir build -C Release --output-on-failure
       - name: Release
         shell: bash
