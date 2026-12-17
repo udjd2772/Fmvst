@@ -3,6 +3,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "../src/plugin/Processor.h"
 #include <random>
+#include <memory>
 #include <cmath>
 #include <cstdio>
 
@@ -105,7 +106,7 @@ int main() {
         {48000, 512, true, "48k fixed 512"}, {44100, 128, true, "44.1k fixed 128"}, {48000, 2048, false, "48k random <=2048"},
         {96000, 1024, false, "96k random <=1024"}, {48000, 64, false, "48k random <=64"}};
     for (const auto& c : cfgs) {
-        FmvstProcessor p;
+        auto up = std::make_unique<FmvstProcessor>(); auto& p = *up;      // the real plugin lives on the heap; the synth is far larger than a Windows stack
         p.setPlayConfigDetails(0, 2, c.rate, c.block);
         p.prepareToPlay(c.rate, c.block);
         CHECK(p.loadMidiFile(file), "%s: load failed", c.name);
@@ -116,7 +117,7 @@ int main() {
     }
 
     {   // pause and resume in the middle, then stop and play again from the top
-        FmvstProcessor p;
+        auto up = std::make_unique<FmvstProcessor>(); auto& p = *up;      // the real plugin lives on the heap; the synth is far larger than a Windows stack
         p.setPlayConfigDetails(0, 2, 48000, 512);
         p.prepareToPlay(48000, 512);
         p.loadMidiFile(file); p.play();
