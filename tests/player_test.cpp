@@ -46,6 +46,7 @@ static Run play(FmvstProcessor& p, double rate, double seconds, int maxBlock, st
     const long total = (long)(seconds * rate);
     while (pos < total) {
         const int n = fixedBlock ? maxBlock : 1 + (int)(rng() % (unsigned)maxBlock);
+        if (pos % (long)rate < n) std::printf("  t=%ld s block=%d\n", pos / (long)rate, n);
         juce::AudioBuffer<float> buf(2, n);
         buf.clear();
         juce::MidiBuffer midi;
@@ -92,6 +93,7 @@ static void verify(const Run& r, const std::vector<Expect>& exp, double rate, do
 }
 
 int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     juce::ScopedJuceInitialiser_GUI init;
     const double seconds = 40;
     const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("fmvst_player_test.mid");
