@@ -17,6 +17,7 @@ FmvstProcessor::FmvstProcessor()
     for (int i = 0; i < 4; ++i)
         addParameter(piano[(size_t)i] = new juce::AudioParameterFloat(juce::ParameterID{ids[i], 1}, names[i], 0.f, 1.f, defaults[i]));
     fxType[0] = 3; fxType[1] = 1; fxType[2] = 3;
+    for (size_t i = 0; i < 16; ++i) partEqLow[i] = partEqHigh[i] = 64;
     for (size_t i = 0; i < 16; ++i) for (size_t k = 0; k < 5; ++k) partSound[i][k] = k == 4 ? 64 : 64;
     for (size_t i = 0; i < 16; ++i) { partVolume[i] = 100; partPan[i] = 64; partDrum[i] = i == 9; }     // what a GM reset gives, until the audio thread reports
 }
@@ -73,6 +74,7 @@ void FmvstProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
         partProgram[(size_t)i] = synth.program(i); partBank[(size_t)i] = synth.bankOf(i); partDrum[(size_t)i] = synth.isDrum(i);
         partVolume[(size_t)i] = synth.volumeOf(i); partPan[(size_t)i] = synth.panOf(i);
         { static const int ccs[5] = {74, 73, 72, 75, 77}; for (size_t k = 0; k < 5; ++k) partSound[(size_t)i][k] = synth.soundValue(i, ccs[k]); }
+        partEqLow[(size_t)i] = synth.eqLowOf(i); partEqHigh[(size_t)i] = synth.eqHighOf(i);
         partReverb[(size_t)i] = synth.reverbOf(i); partChorus[(size_t)i] = synth.chorusOf(i); partDelay[(size_t)i] = synth.delayOf(i);
     }
     // safety valve: when rendering keeps coming close to the deadline, fewer voices are allowed until there is room again
@@ -170,7 +172,7 @@ void FmvstProcessor::feedSong(juce::MidiBuffer& midi, int total) {
 
 // State: the original fields first (older versions read only those), then a marker and all 16 parts.
 // FMV3: per part 8 ints. FMV4: per part 13 ints (adds the five sound controllers), then effect types and the output stage.
-static constexpr int kStateV3 = 0x464d5633, kStateV4 = 0x464d5634;
+static constexpr int kStateV3 = 0x464d5633, kStateV4 = 0x464d5634, kStateV5 = 0x464d5635;      // V5 adds the part equaliser
 
 void FmvstProcessor::getStateInformation(juce::MemoryBlock& data) {
     juce::MemoryOutputStream stream(data, false);
@@ -179,13 +181,14 @@ void FmvstProcessor::getStateInformation(juce::MemoryBlock& data) {
     stream.writeInt(bank);
     stream.writeFloat(*volume);
     for (auto* p : edit) stream.writeFloat(*p);
-    stream.writeInt(kStateV4);
+    stream.writeInt(kStateV5);
     stream.writeInt((int)muteMask.load());
     for (size_t i = 0; i < 16; ++i) {
         stream.writeInt(partProgram[i]); stream.writeInt(partBank[i]); stream.writeInt(partDrum[i] ? 1 : 0);
         stream.writeInt(partVolume[i]); stream.writeInt(partPan[i]);
         stream.writeInt(partReverb[i]); stream.writeInt(partChorus[i]); stream.writeInt(partDelay[i]);
         for (size_t k = 0; k < 5; ++k) stream.writeInt(partSound[i][k]);
+        stream.writeInt(partEqLow[i]); stream.writeInt(partEqHigh[i]);
     }
     for (size_t k = 0; k < 3; ++k) stream.writeInt(fxType[k]);
     for (auto* p : outStage) stream.writeFloat(*p);
@@ -201,8 +204,8 @@ void FmvstProcessor::setStateInformation(const void* data, int size) {
     for (auto* p : edit) if (in.getNumBytesRemaining() >= 4) *p = in.readFloat();
     if (in.getNumBytesRemaining() < 8) return;                                                    // an older state: part 1 only
     const int marker = in.readInt();
-    const bool v4 = marker == kStateV4;
-    const int perPart = v4 ? 13 : 8;
+    const bool v5 = marker == kStateV5, v4 = marker == kStateV4 || v5;
+    const int perPart = v5 ? 15 : v4 ? 13 : 8;
     if ((marker != kStateV3 && !v4) || in.getNumBytesRemaining() < 4 + 16 * perPart * 4) return;
     muteMask = (uint32_t)in.readInt();
     for (int ch = 0; ch < 16; ++ch) {
@@ -216,6 +219,7 @@ void FmvstProcessor::setStateInformation(const void* data, int size) {
             static const int sound[5] = {74, 73, 72, 75, 77};
             for (int k = 0; k < 5; ++k) post(kController, ch, sound[k], juce::jlimit(0, 127, in.readInt()));
         }
+        if (v5) { post(kController, ch, 102, juce::jlimit(0, 127, in.readInt())); post(kController, ch, 103, juce::jlimit(0, 127, in.readInt())); }
     }
     if (v4 && in.getNumBytesRemaining() >= 3 * 4 + 4 * 4) {
         for (int k = 0; k < 3; ++k) post(kEffect, 0, k, juce::jlimit(0, 7, in.readInt()));

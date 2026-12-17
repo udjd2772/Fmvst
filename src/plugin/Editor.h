@@ -54,6 +54,9 @@ private:
     std::array<juce::Label, 5> soundLabels;
     std::array<juce::ComboBox, 3> fxBox;
     std::array<juce::Label, 3> fxLabels;
+    std::array<juce::Slider, 2> peq;                      // equaliser of the part on the display (CC 102 / 103)
+    std::array<juce::Label, 2> peqLabels;
+    juce::Label peqTitle;
     std::array<juce::Slider, 4> outBox;
     std::array<juce::Label, 4> outLabels;
     std::array<std::unique_ptr<juce::SliderParameterAttachment>, 4> outLinks;

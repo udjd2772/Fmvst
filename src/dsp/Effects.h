@@ -172,4 +172,28 @@ private:
     double sr = 48000;
     float lowDb = 0, highDb = 0, drive = 0, comp = 0, threshold = 1, makeup = 1, env = 0, attack = .99f, releaseC = .999f;
 };
+
+// Short bursts of filtered noise: the thump of the sustain pedal, the swish of the dampers falling back on the strings.
+class Pulse {
+public:
+    void prepare(double rate) { sr = rate; env = 0; lowL = lowR = 0; }
+    void fire(float level, double lowpassHz, double decaySeconds) {
+        env = std::min(.3f, env + level);
+        coef = (float)(1 - std::exp(-6.283185307 * lowpassHz / sr));
+        fall = (float)std::exp(-1.0 / (decaySeconds * sr));
+    }
+    bool active() const { return env > 1e-5f; }
+    void process(float& l, float& r) {
+        if (!active()) return;
+        seed = seed * 1664525u + 1013904223u; const float a = (seed >> 8) * (2.f / 16777216.f) - 1.f;
+        seed = seed * 1664525u + 1013904223u; const float b = (seed >> 8) * (2.f / 16777216.f) - 1.f;
+        lowL += coef * (a - lowL); lowR += coef * (b - lowR);
+        l += lowL * env; r += lowR * env;
+        env *= fall;
+    }
+private:
+    double sr = 48000;
+    float env = 0, coef = .1f, fall = .999f, lowL = 0, lowR = 0;
+    uint32_t seed = 12345u;
+};
 } // namespace fmvst

@@ -60,6 +60,7 @@ public:
     std::atomic<int> voices { 0 };
     std::array<std::atomic<int>, 16> partVolume {}, partPan {}, partReverb {}, partChorus {}, partDelay {};   // controller values 0..127
     std::array<std::array<std::atomic<int>, 5>, 16> partSound {};    // CC 74, 73, 72, 75, 77
+    std::array<std::atomic<int>, 16> partEqLow {}, partEqHigh {};     // CC 102 / 103, 64 = flat
     std::array<std::atomic<int>, 3> fxType {};                       // reverb, chorus, delay
     std::atomic<float> cpuLoad { 0 };          // share of the real-time budget the last blocks used
     std::atomic<int> voiceCap { 256 };         // voice limit set by the CPU safety valve

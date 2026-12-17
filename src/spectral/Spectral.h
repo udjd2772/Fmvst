@@ -168,7 +168,7 @@ public:
                 if (fc > sr * .42) break;
                 noiseKeep[bnd] = std::sqrt(1.f - modeShare);
                 const int first = modes;
-                const float sigma = .6f + 2.f * (modeShare - .6f);                  // a ride rings more unevenly than a hat
+                const float sigma = .6f + 3.6f * (modeShare - .6f);                  // a ride rings more unevenly than a hat
                 for (int j = 0; j < kModesPerBand && modes < kModes; ++j, ++modes) {
                     mgain[modes] = std::exp(sigma * (random() + random() + random()) * 1.f);
                     const double u = (j + .5 + .4 * random()) / kModesPerBand;     // spread over the band, in log frequency

@@ -30,6 +30,8 @@ public:
         for (auto& v : spec) v.prepare(rate);
         prepareSympathetic();
         chorus.prepare(rate); reverb.prepare(rate); echo.prepare(rate); mfx.prepare(rate); mfxOn = false;
+        pedalDown.prepare(rate); pedalUp.prepare(rate);
+        for (int i = 0; i < 16; ++i) { partEq[(size_t)i].prepare(rate); applyPartEq(i); }
         hall.prepare(rate, 4.2, 3200);             // long, dark tail for the concert piano
         applyEffects();
         limit = 0; tick = 0; clock = 0;
@@ -184,6 +186,8 @@ public:
         case 0: p.bank = value; break;
         case 32: p.bankLsb = value; break;
         case 1: p.mod = x; break;
+        case 102: p.eqLow = value; applyPartEq(ch); break;
+        case 103: p.eqHigh = value; applyPartEq(ch); break;
         case 5: p.portaTime = value; break;
         case 65: p.portaOn = value >= 64; break;
         case 84: p.portaFrom = value; break;               // portamento control: the next note slides from this key
@@ -206,10 +210,18 @@ public:
         case 99: p.mode = 2; p.nrpnMsb = value; p.dataMsb = p.dataLsb = 0; break;
         case 100: p.mode = 1; p.rpnLsb = value; p.dataMsb = p.dataLsb = 0; break;
         case 101: p.mode = 1; p.rpnMsb = value; p.dataMsb = p.dataLsb = 0; break;
-        case 64:
+        case 64: {
+            const bool was = p.pedal;
             p.pedal = value >= 64;
+            if (!was && p.pedal && !p.drum && p.program <= 2) pedalDown.fire(.05f * p.volume * p.volume, 160, .09);
+            if (was && !p.pedal && !p.drum && p.program <= 2) {
+                bool ringing = false;
+                for (const auto& v : piano) if (v.active && v.channel == ch && !v.held && v.sustained) ringing = true;
+                if (ringing) pedalUp.fire(.03f * p.volume * p.volume, 2600, .06);
+            }
             if (!p.pedal) refreshSustain(ch);
             break;
+        }
         case 66:
             if (value >= 64 && !p.sostenuto) {              // catches the notes that sound now
                 p.sostenuto = true; p.sost.fill(false);
@@ -352,6 +364,8 @@ public:
 
     int bankOf(int ch) const { return parts[(size_t)ch].bank; }
     int volumeOf(int ch) const { return (int)std::lround(parts[(size_t)ch].volume * 127); }
+    int eqLowOf(int ch) const { return parts[(size_t)ch].eqLow; }
+    int eqHighOf(int ch) const { return parts[(size_t)ch].eqHigh; }
     int panOf(int ch) const { return (int)std::lround(parts[(size_t)ch].pan * 127); }
     int reverbOf(int ch) const { return (int)std::lround(parts[(size_t)ch].reverb * 127); }
     int chorusOf(int ch) const { return (int)std::lround(parts[(size_t)ch].chorus * 127); }
@@ -380,6 +394,7 @@ private:
         double wheel = 0, bend = 1, bendS = 1, fine = 0;   // bend factor (target, smoothed); fine tuning in cents
         int coarse = 0, keyShift = 0;
         int brightness = 64, releaseTime = 64, attackTime = 64, decayTime = 64, vibratoDepth = 64;
+        int eqLow = 64, eqHigh = 64;             // CC 102 / 103: 64 flat, +-12 dB
         bool portaOn = false;
         int portaTime = 0, portaFrom = -1, portaLast = -1;
         std::array<float, 128> poly {};          // polyphonic key pressure
@@ -468,10 +483,16 @@ private:
         else if (p.nrpnMsb == 0x1a) p.drumLevel[(size_t)p.nrpnLsb] = v / 127.f;
     }
 
+    void applyPartEq(int ch) {
+        const auto& p = parts[(size_t)ch];
+        eqOn[(size_t)ch] = p.eqLow != 64 || p.eqHigh != 64;
+        partEq[(size_t)ch].set((p.eqLow - 64) * (12.f / 64), (p.eqHigh - 64) * (12.f / 64), 0, 0);
+    }
+
     // MPE, lower zone: channel 1 is the master, channels 2..n+1 carry one note each with their own bend (+-48), pressure and CC 74.
     static bool mpeShared(int cc) {
         switch (cc) { case 0: case 32: case 1: case 5: case 7: case 10: case 11: case 64: case 65: case 66: case 67:
-                      case 71: case 72: case 73: case 75: case 77: case 91: case 93: case 94: return true; default: return false; }
+                      case 71: case 72: case 73: case 75: case 77: case 91: case 93: case 94: case 102: case 103: return true; default: return false; }
     }
     void setMpe(int members) {
         members = std::clamp(members, 0, 15);
@@ -512,7 +533,8 @@ private:
             else if (program >= 48 && program < 56 && low) { kit.pitch = .9f; kit.decay = .65f; }
             if (note == 51 || note == 53 || note == 59) kit.metal = .85f;                                       // rides and bells ring the most
             else if (note == 49 || note == 52 || note == 55 || note == 57) kit.metal = .8f;                     // crashes, china, splash
-            else if (note == 42 || note == 44 || note == 46) kit.metal = .6f;                                   // hi-hats
+            else if (note == 42 || note == 44 || note == 46) kit.metal = .6f;
+            else if (note == 54 || note == 58) kit.metal = .5f;                                                 // tambourine, vibraslap                                   // hi-hats
             kit.gain *= parts[ch].drumLevel[(size_t)note]; kit.pitch *= parts[ch].drumPitch[(size_t)note];
             makeRoom();
             auto& voice = slot(spec);
@@ -579,12 +601,19 @@ private:
             const float g = p.volS * p.volS * p.expS * p.expS;
             gainL[ch] = g * std::cos(p.panS * 1.5707963f); gainR[ch] = g * std::sin(p.panS * 1.5707963f);
         }
+        float eqL[16][kChunk], eqR[16][kChunk];            // parts with an equaliser are rendered apart, then added
+        bool eqUsed[16] = {};
+        int eqBus[16];
+        for (int i = 0; i < 16; ++i) eqBus[i] = -1;
+        auto outL = [&](int ch) -> float* { if (!eqOn[(size_t)ch]) return l; if (!eqUsed[ch]) { std::fill_n(eqL[ch], kChunk, 0.f); std::fill_n(eqR[ch], kChunk, 0.f); eqUsed[ch] = true; } return eqL[ch]; };
+        auto outR = [&](int ch) -> float* { return eqOn[(size_t)ch] ? eqR[ch] : r; };
         auto mix = [&](int ch, float level, float patchChorus, float patchReverb) {
+            float* dl = outL(ch); float* dr = outR(ch);
             const float c = std::min(1.f, patchChorus + parts[ch].chorus), v = std::min(1.f, patchReverb + parts[ch].reverb);
             const float a = gainL[ch] * level, b = gainR[ch] * level;
             for (int k = 0; k < n; ++k) {
                 const float s = mono[k];
-                l[k] += s * a; r[k] += s * b;
+                dl[k] += s * a; dr[k] += s * b;
                 peaks[ch] = std::max(peaks[ch], std::fabs(s) * std::max(a, b));
                 const float send = s * (a + b) * .5f;
                 cs[k] += send * c; rs[k] += send * v; ds[k] += send * parts[ch].delay;
@@ -605,9 +634,10 @@ private:
             const Kind& kind = kindOf(p.drum ? 0 : p.bank);
             const float room = std::min(1.f, (p.drum ? (p.program >= 8 && p.program < 16 ? .32f : .10f) : .16f) + p.reverb + kind.reverb);
             const float ch = std::min(1.f, p.chorus + kind.chorus);
+            float* dl = outL(v.channel); float* dr = outR(v.channel);
             for (int k = 0; k < n; ++k) {
                 const float x = a[k] * gl, y = b[k] * gr;
-                l[k] += x; r[k] += y;
+                dl[k] += x; dr[k] += y;
                 peaks[v.channel] = std::max(peaks[v.channel], std::max(std::fabs(x), std::fabs(y)));
                 rs[k] += (x + y) * .5f * room; cs[k] += (x + y) * .5f * ch; ds[k] += (x + y) * .5f * p.delay;
             }
@@ -633,12 +663,18 @@ private:
             if (bus == 2) chorusSend = std::max(chorusSend, p.chorus);
             const float g = p.volS * p.volS * p.expS * p.expS * .55f;
             const float gl = g * std::min(1.f, 2 - 2 * p.panS), gr = g * std::min(1.f, 2 * p.panS);
+            float* dl = eqOn[(size_t)v.channel] ? outL(v.channel) : pl[bus]; float* dr = eqOn[(size_t)v.channel] ? outR(v.channel) : pr[bus];
+            if (eqOn[(size_t)v.channel]) eqBus[v.channel] = bus;
             for (int k = 0; k < n; ++k) {
-                pl[bus][k] += a[k] * gl; pr[bus][k] += b[k] * gr;
+                dl[k] += a[k] * gl; dr[k] += b[k] * gr;
                 ds[k] += (a[k] * gl + b[k] * gr) * .5f * p.delay;
                 peaks[v.channel] = std::max(peaks[v.channel], std::max(std::fabs(a[k] * gl), std::fabs(b[k] * gr)));
             }
             send[bus] = std::max(send[bus], p.reverb);
+        }
+        for (int ch = 0; ch < 16; ++ch) if (eqUsed[ch]) {                // part equalisers
+            float* dl = eqBus[ch] >= 0 ? pl[eqBus[ch]] : l; float* dr = eqBus[ch] >= 0 ? pr[eqBus[ch]] : r;
+            for (int k = 0; k < n; ++k) { float x = eqL[ch][k], y = eqR[ch][k]; partEq[(size_t)ch].process(x, y); dl[k] += x; dr[k] += y; }
         }
         sympathetic[0].process(tone.resonance * 3.6f, pl[0], pr[0], n);
         sympathetic[1].process(tone.resonance * 1.6f, pl[1], pr[1], n);
@@ -648,6 +684,7 @@ private:
             cs[k] += cp * chorusSend;
             hs[k] = (pl[0][k] + pr[0][k]) * .5f * (.2f + .75f * tone.space + send[0]);
             rs[k] += (pl[1][k] + pr[1][k]) * .5f * (.05f + .5f * tone.space + send[1]) + cp * (.22f * tone.space + send[2]);
+            pedalDown.process(l[k], r[k]); pedalUp.process(l[k], r[k]);
             hall.process(hs[k], l[k], r[k]);
             chorus.process(cs[k] * chorusGain, l[k], r[k]);
             reverb.process(rs[k] * reverbGain, l[k], r[k]);
@@ -721,6 +758,9 @@ private:
     Echo echo;
     MasterFx mfx;
     bool mfxOn = false;
+    Pulse pedalDown, pedalUp;             // mechanical sounds of the piano pedal
+    std::array<MasterFx, 16> partEq;      // per-part shelves (used as plain equalisers)
+    std::array<bool, 16> eqOn {};
     Reverb reverb, hall;
     Fx fx;
     float reverbGain = 1, chorusGain = 1, echoGain = 1;

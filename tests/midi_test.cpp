@@ -379,6 +379,30 @@ int main() {
         fresh(s); s.setEffectType(0, 5); s.setEffectType(1, 6); s.setEffectType(2, 7);
         CHECK(s.effectType(0) == 5 && s.effectType(1) == 6 && s.effectType(2) == 7, "effect types not stored");
     }
+    // part equaliser (CC 102 low, 103 high): works on drums, on other sounds and on the pianos, and only on its own part
+    {
+        double plain, shelved, other;
+        fresh(s); s.noteOn(9, 38, 110); render(s, .02); plain = rms(render(s, .3));
+        fresh(s); s.controller(9, 103, 127); s.noteOn(9, 38, 110); render(s, .02); shelved = rms(render(s, .3));
+        std::printf("part EQ on drums: %.5f -> %.5f\n", plain, shelved);
+        CHECK(shelved > plain * 1.3, "part high shelf on drums %.2fx", shelved / plain);
+        double lowPlain, lowBoost;
+        fresh(s); s.noteOn(0, 36, 100); render(s, .1); lowPlain = rms(render(s, .4));
+        fresh(s); s.controller(0, 102, 127); s.noteOn(0, 36, 100); render(s, .1); lowBoost = rms(render(s, .4));
+        std::printf("part EQ on piano: %.5f -> %.5f\n", lowPlain, lowBoost);
+        CHECK(lowBoost > lowPlain * 1.2, "part low shelf on piano %.2fx", lowBoost / lowPlain);
+        double fluteA, fluteB;
+        fresh(s); s.programChange(1, 73); s.noteOn(1, 72, 90); render(s, .1); fluteA = rms(render(s, .4));
+        fresh(s); s.programChange(1, 73); s.controller(0, 102, 127); s.controller(0, 103, 0); s.noteOn(1, 72, 90); render(s, .1); fluteB = rms(render(s, .4));
+        CHECK(std::fabs(fluteB / fluteA - 1) < .02, "EQ of part 1 changed part 2 by %.1f%%", 100 * (fluteB / fluteA - 1));
+    }
+    // the pedal of a piano makes its own small sounds; other sounds do not
+    {
+        fresh(s); s.controller(0, 64, 127); const double thump = rms(render(s, .2));
+        fresh(s); s.programChange(0, 73); s.controller(0, 64, 127); const double none = rms(render(s, .2));
+        std::printf("pedal thump %.6f (flute part %.6f)\n", thump, none);
+        CHECK(thump > 2e-4 && thump < .03 && none < 1e-6, "pedal sound %.6f / %.6f", thump, none);
+    }
     // robustness: random and malformed input never produces NaN, crashes, or runaway levels
     {
         fresh(s);

@@ -118,6 +118,27 @@ FmvstEditor::FmvstEditor(FmvstProcessor& p)
         addAndMakeVisible(fxBox[i]);
         addAndMakeVisible(fxLabels[i]);
     }
+    {
+        const char* names[2] = {"LOW", "HIGH"};
+        static const int ccs[2] = {102, 103};
+        for (size_t i = 0; i < 2; ++i) {
+            peq[i].setSliderStyle(juce::Slider::LinearHorizontal);
+            peq[i].setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
+            peq[i].setRange(0, 127, 1);
+            peq[i].setDoubleClickReturnValue(true, 64);
+            peq[i].setTooltip(i == 0 ? "Low shelf of this part, +-12 dB (CC 102)" : "High shelf of this part, +-12 dB (CC 103)");
+            peq[i].onValueChange = [this, i] {
+                if (peq[i].isMouseButtonDown() || peq[i].hasKeyboardFocus(false))
+                    processor.post(FmvstProcessor::kController, lcd.part(), ccs[i], (int)peq[i].getValue());
+            };
+            peqLabels[i].setText(names[i], juce::dontSendNotification);
+            addAndMakeVisible(peq[i]);
+            addAndMakeVisible(peqLabels[i]);
+        }
+        peqTitle.setText("PART EQ", juce::dontSendNotification);
+        peqTitle.setColour(juce::Label::textColourId, juce::Colour(0xffff9d1e));
+        addAndMakeVisible(peqTitle);
+    }
     const char* outNames[4] = {"EQ LO", "EQ HI", "DRIVE", "COMP"};
     for (size_t i = 0; i < 4; ++i) {
         outBox[i].setSliderStyle(juce::Slider::LinearHorizontal);
@@ -154,7 +175,7 @@ FmvstEditor::FmvstEditor(FmvstProcessor& p)
         addAndMakeVisible(knobs[i]);
         addAndMakeVisible(labels[i]);
     }
-    setSize(720, 610);
+    setSize(720, 640);
     timerCallback();
     startTimerHz(20);
 }
@@ -232,6 +253,16 @@ void FmvstEditor::resized() {
         }
     }
     area.removeFromTop(2);
+    {   // equaliser of the part
+        auto row6 = area.removeFromTop(28);
+        peqTitle.setBounds(row6.removeFromLeft(64));
+        for (size_t i = 0; i < 2; ++i) {
+            auto cell = row6.removeFromLeft(row6.getWidth() / int(2 - i));
+            peqLabels[i].setBounds(cell.removeFromLeft(42));
+            peq[i].setBounds(cell.reduced(2, 0));
+        }
+    }
+    area.removeFromTop(2);
     {   // MIDI file player
         auto row5 = area.removeFromTop(28);
         openSong.setBounds(row5.removeFromLeft(92)); row5.removeFromLeft(4);
@@ -283,6 +314,8 @@ void FmvstEditor::syncMixer() {
         const size_t part = (size_t)lcd.part();
         for (size_t i = 0; i < 5; ++i)
             if (!sound[i].isMouseButtonDown()) sound[i].setValue(processor.partSound[part][i], juce::dontSendNotification);
+        for (size_t i = 0; i < 2; ++i)
+            if (!peq[i].isMouseButtonDown()) peq[i].setValue(i == 0 ? processor.partEqLow[part] : processor.partEqHigh[part], juce::dontSendNotification);
         for (size_t i = 0; i < 3; ++i) fxBox[i].setSelectedId(processor.fxType[i] + 1, juce::dontSendNotification);
         playSong.setButtonText(processor.playing.load() ? "PAUSE" : "PLAY");
         if (processor.hasSong.load()) {
