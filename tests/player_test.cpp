@@ -64,9 +64,9 @@ static Run play(FmvstProcessor& p, double rate, double seconds, int maxBlock, st
 
 static void verify(const Run& r, const std::vector<Expect>& exp, double rate, double upTo, const char* label) {
     std::vector<Expect> want;
-    for (const auto& e : exp) if (e.t < upTo - 0.3) want.push_back(e);
+    for (const auto& e : exp) if (e.t < upTo - 0.31) want.push_back(e);
     std::vector<std::pair<double, std::pair<int,int>>> got;
-    for (const auto& o : r.ons) if (o.first < upTo - 0.3) got.push_back(o);
+    for (const auto& o : r.ons) if (o.first < upTo - 0.31) got.push_back(o);
     CHECK(got.size() == want.size(), "%s: %zu note-ons delivered, %zu expected", label, got.size(), want.size());
     // each expected note must appear once, within 2 samples
     std::vector<char> used(got.size(), 0);
@@ -128,15 +128,15 @@ int main() {
         p.play();
         const auto b = play(p, 48000, 5, 512, rng, true);
         CHECK(std::fabs(p.songSeconds.load() - (at + 5)) < .05, "resume position %.3f, wanted %.3f", p.songSeconds.load(), at + 5);
-        size_t expected = 0; for (const auto& e : exp) if (e.t < at + 5 - 0.01) ++expected;
-        CHECK(a.ons.size() + b.ons.size() >= expected - 2 && a.ons.size() + b.ons.size() <= expected + 2, "pause/resume delivered %zu, expected about %zu", a.ons.size() + b.ons.size(), expected);
+        size_t expected = 0; for (const auto& e : exp) if (e.t < p.songSeconds.load() - 1e-6) ++expected;
+        CHECK(a.ons.size() + b.ons.size() == expected, "pause/resume delivered %zu, expected about %zu", a.ons.size() + b.ons.size(), expected);
         p.stopSong();
         play(p, 48000, 1, 512, rng, true);
         CHECK(p.songSeconds.load() < .05, "stop did not rewind (%f)", p.songSeconds.load());
         p.play();
         const auto c = play(p, 48000, 3, 512, rng, true);
-        size_t first = 0; for (const auto& e : exp) if (e.t < 3 - 0.01) ++first;
-        CHECK(c.ons.size() + 2 >= first && c.ons.size() <= first + 2, "restart delivered %zu, expected about %zu", c.ons.size(), first);
+        size_t first = 0; for (const auto& e : exp) if (e.t < p.songSeconds.load() - 1e-6) ++first;
+        CHECK(c.ons.size() == first, "restart delivered %zu, expected about %zu", c.ons.size(), first);
     }
     file.deleteFile();
     std::printf("%d failure(s)\n", failures);
